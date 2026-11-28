@@ -1,3 +1,4 @@
+import ownerAuth from '../shared/owner-auth.cjs';
 // Explicit opt-in live acceptance. Reads the existing private allowlist; creates
 // only disposable shells, directories and credentials with generated IDs.
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import http from 'node:http';import assert from 'node:assert/strict';import {spawn,execFile} from 'node:child_process';import {promisify} from 'node:util';
@@ -13,7 +14,7 @@ const ssh=async(connection,command)=> (await exec('ssh',['-o','BatchMode=yes','-
 const api=async(route,method='GET',body)=>{const r=await fetch(base+'/api'+route,{method,headers:{'x-super-terminal':token,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};
 let active,remoteDir;
 try{
- for(let i=0;i<100;i++){try{token=(await(await fetch(base)).text()).match(/name="super-terminal-token" content="([^"]+)"/)?.[1];if(token)break;}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(token,'Test service did not start');
+ for(let i=0;i<100;i++){try{await fetch(`http://127.0.0.1:${port}/desktop-health`);token=ownerAuth.readOwnerToken(dir,port);if(token)break;}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(token,'Test service did not start');
  for(const connection of connections){
   try{
    remoteDir=await ssh(connection,'mktemp -d /tmp/super-terminal-acceptance.XXXXXXXX');assert.match(remoteDir,/^\/tmp\/super-terminal-acceptance\.[\w]+$/);

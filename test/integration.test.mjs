@@ -1,3 +1,4 @@
+import ownerAuth from '../shared/owner-auth.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,8 +42,8 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
   });
   for (let i = 0; i < 80; i++) {
     try {
-      const page = await (await fetch(base)).text();
-      auth = page.match(/name="super-terminal-token" content="([^"]+)"/)?.[1];
+      await fetch(base + '/desktop-health');
+      auth = ownerAuth.readOwnerToken(dir, port);
       if (auth) break;
     } catch {}
     await new Promise(r => setTimeout(r, 100));

@@ -1,3 +1,4 @@
+const { ownerPort, readOwnerToken } = require('../shared/owner-auth.cjs');
 const { app, BrowserWindow, Menu, dialog, nativeTheme, screen, utilityProcess, ipcMain, Notification, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -12,7 +13,7 @@ const { webLink } = require('../shared/web-links.cjs');
 
 const root = path.resolve(__dirname, '..');
 const dataDir = process.env.SUPER_TERMINAL_DATA || path.join(os.homedir(), '.super-terminal');
-const port = Number(process.env.PORT || 4317);
+const port = Number(process.env.PORT || ownerPort);
 app.setName('Super Terminal');
 app.setPath('userData', path.join(dataDir, 'desktop'));
 const primary = app.requestSingleInstanceLock();
@@ -61,7 +62,7 @@ function notify(event) {
 }
 function trusted(event) {
   const window = BrowserWindow.fromWebContents(event.sender);
-  try { const url = new URL(event.senderFrame.url); return windows.has(window) && event.senderFrame === event.sender.mainFrame && url.origin === backend.origin && url.pathname === '/'; }
+  try { const url = new URL(event.senderFrame.url); return windows.has(window) && event.senderFrame === event.sender.mainFrame && url.origin === backend.origin && url.pathname === '/' && !url.search; }
   catch { return false; }
 }
 function setMenu() {
@@ -152,6 +153,10 @@ if (primary) app.whenReady().then(async () => {
       if (!trusted(event) || typeof context?.viewId !== 'string' || context.viewId.length > 600 || typeof context.environment !== 'string' || context.environment.length > 300) return;
       createWindow({ window: randomUUID(), view: context.viewId, environment: context.environment });
     });
+    ipcMain.handle('desktop-owner-token', event => {
+      if (!trusted(event)) throw new Error('Owner authentication is only available to a Super Terminal window.');
+      return readOwnerToken(dataDir, port);
+    });
     ipcMain.handle('desktop-test-notification', event => trusted(event) && notify({ kind: 'test' }));
     ipcMain.handle('desktop-save-runtime-patch',async(event,input)=>{
       if(!trusted(event))throw new Error('Only the local application can export runtime changes.');
@@ -162,7 +167,7 @@ if (primary) app.whenReady().then(async () => {
       if (!trusted(event) || !url) return false;
       await shell.openExternal(url); return true;
     });
-    watcher = watchActivity({ origin: backend.origin, deliver: notify });
+    watcher = watchActivity({ origin: backend.origin, getToken: () => readOwnerToken(dataDir, port), deliver: notify });
     setMenu(); await createWindow();
   } catch (error) { dialog.showErrorBox('Super Terminal could not start', error.message); app.quit(); }
 });

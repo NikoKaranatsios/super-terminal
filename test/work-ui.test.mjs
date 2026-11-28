@@ -33,7 +33,7 @@ test('fixture renderer keeps work records, process controls, task views, chat sc
   };
   for(const status of ['todo','blocked','done','stopped'])state.tasks.push({id:status,projectId:'project',title:`Example ${status} task`,status,notes:status==='blocked'?'Waiting for fixture evidence.':'',evidence:[],scope:{workSessionId:'work',projectId:'legacy-project',goalId:status}});
   state.sessions.push({id:'plain-shell',host:'local',provider:'shell',kind:'external',status:'external',title:'zsh · ttys001',cwd:'/fixture'},{id:'background',host:'local',provider:'codex',kind:'external',status:'external',runtime:true,title:'codex · ??',cwd:'/fixture'});
-  let fixtureToken='fixture-token',stateUnavailable=false,recent=0,historyUnavailable=false,holdSettings=false,releaseSettings,holdReply=false,releaseReply,createdReply;const requests=[],errors=[],terminalInput=[];
+  let fixtureToken='a'.repeat(64),stateUnavailable=false,recent=0,historyUnavailable=false,holdSettings=false,releaseSettings,holdReply=false,releaseReply,createdReply;const requests=[],errors=[],terminalInput=[];
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://fixture');
     if(url.pathname==='/desktop-health'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({product:'super-terminal',protocol:2,buildId:'fixture-build',dataKey:'fixture-data'}));return;}
@@ -62,7 +62,7 @@ test('fixture renderer keeps work records, process controls, task views, chat sc
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return;
     }
     if(url.pathname==='/app.js'||url.pathname==='/app.css'){res.setHeader('Content-Type',url.pathname.endsWith('css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(dir,url.pathname.slice(1))));return;}
-    res.setHeader('Content-Type','text/html');res.end(fs.readFileSync('src/index.html','utf8').replace('__TOKEN__',fixtureToken).replace('__BUILD__','fixture-build').replace('__DATA_KEY__','fixture-data'));
+    res.setHeader('Content-Type','text/html');res.end(fs.readFileSync('src/index.html','utf8').replace('__BUILD__','fixture-build').replace('__DATA_KEY__','fixture-data'));
   });
   const sockets=new WebSocketServer({server});
   sockets.on('connection',(socket,request)=>{const id=new URL(request.url,'http://fixture').searchParams.get('id');socket.send(JSON.stringify({type:'ready'}));socket.on('message',message=>{const event=JSON.parse(message);if(event.type==='input')terminalInput.push({id,data:event.data});});});
@@ -71,7 +71,16 @@ test('fixture renderer keeps work records, process controls, task views, chat sc
   try{
     browser=await chromium.launch({executablePath:chrome,headless:true});
     const page=await browser.newPage({viewport:{width:1150,height:820}});page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}`);await page.click('#sessions-nav');
+    const signIn=async()=>{
+      const dialog=page.getByRole('dialog',{name:'Owner sign-in'});
+      await dialog.getByLabel('Owner token').fill(fixtureToken);
+      await dialog.getByRole('button',{name:'Connect'}).click();
+    };
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.getByRole('dialog',{name:'Owner sign-in'}).waitFor();
+    assert.equal(await page.locator('#sessions-nav').isEnabled(),false);
+    await signIn();
+    await page.click('#sessions-nav');
     await page.locator('.sessions-heading').waitFor();await page.click('#management-menu>summary');await page.click('#conductor-nav');
     await page.locator('#working-session-select').waitFor();
     assert.equal(await page.locator('#terminals .sidebar-project').count(),2);
@@ -256,10 +265,10 @@ test('fixture renderer keeps work records, process controls, task views, chat sc
     await page.locator('#service-status').waitFor();
     assert.match(await page.locator('#service-status').innerText(),/Fixture service unavailable/);
     assert.match(await page.inputValue('#chat-input'),/Newer draft while replying/);
-    fixtureToken='fixture-replacement-token';stateUnavailable=false;
-    await page.click('#retry-service');await page.locator('#service-status').waitFor({state:'hidden'});
+    fixtureToken='b'.repeat(64);stateUnavailable=false;
+    await page.click('#retry-service');await signIn();await page.locator('#service-status').waitFor({state:'hidden'});
     assert.match(await page.inputValue('#chat-input'),/Unconfirmed fixture request/);
-    await page.reload();await page.locator('#chat-input').waitFor();await page.click('#management-menu>summary');
+    await page.reload();await signIn();await page.locator('#chat-input').waitFor();await page.click('#management-menu>summary');
     assert.equal(await page.inputValue('#chat-input'),'Newer draft while replying\n\nUnconfirmed fixture request','draft survives reload');
     holdReply=true;createdReply={answer:'Created separate work.',nextScope:{workSessionId:'created',projectId:'project'},createdScopes:[{label:'Created work',scope:{workSessionId:'created',projectId:'project'}}]};
     await page.fill('#chat-input','Create separate work');const creating=page.waitForRequest(r=>r.url().endsWith('/api/coordinator'));await page.click('#send-chat');await creating;
@@ -275,7 +284,7 @@ test('fixture renderer keeps work records, process controls, task views, chat sc
     state.activity.push({id:'chat-event',kind:'conductor',target:'conductor',title:'Open chat',text:'Fixture chat event',at:new Date().toISOString()});
     await page.locator('[data-activity-event=chat-event]').waitFor();await page.click('[data-activity-event=chat-event]');assert.equal(await page.locator('#chat-input').isVisible(),true);
     state.history=Array.from({length:5000},(_,index)=>({id:'large-'+index,kind:'history',title:'Saved fixture '+index,provider:'codex',host:'local',cwd:'/fixture'}));
-    await page.reload();await page.waitForFunction(()=>document.querySelector('#history-count')?.textContent==='5000');await page.click('#management-menu>summary');
+    await page.reload();await signIn();await page.waitForFunction(()=>document.querySelector('#history-count')?.textContent==='5000');await page.click('#management-menu>summary');
     assert.equal(await page.locator('#history-list .agent').count(),40);
     await page.locator('#history').evaluate(el=>el.open=true);await page.click('#more-history');
     assert.equal(await page.locator('#history-list .agent').count(),80);

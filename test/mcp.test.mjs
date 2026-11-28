@@ -1,3 +1,4 @@
+import ownerAuth from '../shared/owner-auth.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ test('local MCP enrollment, workflows, durable delivery, scoped graph and revoca
   const start=async()=>{
     child=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:String(port),SUPER_TERMINAL_DATA:dir,SUPER_TERMINAL_TEST:'1',SUPER_TERMINAL_SOCKET:'st-mcp-'+path.basename(dir),CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),GROK_HOME:path.join(dir,'grok')},stdio:['ignore','ignore','pipe']});
     child.stderr.on('data',d=>logs+=d);
-    for(let i=0;i<100;i++){try{const page=await (await fetch(base,{signal:AbortSignal.timeout(1000)})).text();auth=page.match(/name="super-terminal-token" content="([^"]+)"/)?.[1];if(auth)return;}catch{}await delay(50);}
+    for(let i=0;i<100;i++){try{await fetch(base+"/desktop-health",{signal:AbortSignal.timeout(1000)});auth=ownerAuth.readOwnerToken(dir,port);if(auth)return;}catch{}await delay(50);}
     throw new Error('Fixture service did not start: '+logs);
   };
   const stop=async()=>{child.kill('SIGTERM');await closed(child);};

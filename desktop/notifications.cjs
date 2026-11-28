@@ -1,16 +1,12 @@
 // One watcher in the main process, shared by every window, including when all are closed.
-function watchActivity({ origin, deliver, fetcher = fetch, interval = 3000 }) {
+function watchActivity({ origin, deliver, getToken, fetcher = fetch, interval = 3000 }) {
   let token, initialized = false, stopped = false, busy = false;
   const seen = new Set();
   async function poll() {
     if (busy || stopped) return; busy = true;
     try {
-      if (!token) {
-        const html = await (await fetcher(origin + '/', { signal: AbortSignal.timeout(4000) })).text();
-        token = html.match(/name="super-terminal-token" content="([^"]+)"/)?.[1];
-        if (!token) return;
-      }
-      const response = await fetcher(origin + '/api/activity', { headers: { 'X-Super-Terminal': token }, signal: AbortSignal.timeout(4000) });
+      token ||= await getToken();
+      const response = await fetcher(origin + '/api/activity', { headers: { 'X-Super-Terminal': token }, redirect: 'error', signal: AbortSignal.timeout(4000) });
       if (!response.ok) { token = null; return; }
       const { events, enabled } = await response.json();
       if (stopped) return;

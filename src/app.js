@@ -24,7 +24,7 @@ import { agentTitle, agentContext, processLabel, canControl, projectWork, overvi
 
 const $ = s => document.querySelector(s);
 const shown = () => state ? environmentWorkspace(state, environment) : state;
-let token = $('meta[name="super-terminal-token"]').content;
+let token = '';
 const expectedBuild=$('meta[name="super-terminal-build"]')?.content,expectedData=$('meta[name="super-terminal-data"]')?.content;
 let tokenRefresh,serviceFailed=false;
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -93,18 +93,32 @@ function installDividers(){
   document.addEventListener('dblclick',e=>{const divider=e.target.closest('[data-divider]');if(divider){layout.resize(divider.dataset.divider,.5);divider.parentElement.style.setProperty('--ratio',.5);saveWorkspace();}});
 }
 
+function requestWebCredential() {
+  const dialog = $('#owner-auth');
+  const form = dialog.querySelector('form');
+  return new Promise((resolve, reject) => {
+    dialog.addEventListener('close', () => {
+      const value = form.elements.token.value;
+      form.reset();
+      if (dialog.returnValue === 'connect') resolve(value);
+      else { webAuthCancelled = true; reject(new Error('Owner sign-in is required.')); }
+    }, {once:true});
+    dialog.returnValue = '';
+    dialog.showModal();
+  });
+}
+let webAuthCancelled = false;
 async function renewToken(){
   if(tokenRefresh)return tokenRefresh;
   tokenRefresh=(async()=>{
     const health=await fetch('/desktop-health',{signal:AbortSignal.timeout(6000)}).then(r=>r.json());
     if(health.product!=='super-terminal'||health.buildId!==expectedBuild||health.dataKey!==expectedData)throw new Error('The service build changed. Reopen Super Terminal to load the matching app.');
-    const html=await fetch('/',{signal:AbortSignal.timeout(6000)}).then(r=>r.text());
-    const next=new DOMParser().parseFromString(html,'text/html').querySelector('meta[name="super-terminal-token"]')?.content;
-    if(!next)throw new Error('Could not reconnect to the local service.');token=next;
+    if (webAuthCancelled) throw new Error('Owner sign-in is required.');
+    token = await (window.superTerminalDesktop?.ownerToken?.() ?? requestWebCredential());
   })().finally(()=>{tokenRefresh=null;});return tokenRefresh;
 }
 async function api(url, body, method = 'POST', retry=true) {
-  const response = await fetch('/api' + url, { method: body === undefined ? 'GET' : method, headers: { 'Content-Type':'application/json', 'X-Super-Terminal':token }, ...(body === undefined ? {signal:AbortSignal.timeout(10000)} : { body:JSON.stringify(body) }) });
+  const response = await fetch('/api' + url, { redirect:'error', method: body === undefined ? 'GET' : method, headers: { 'Content-Type':'application/json', 'X-Super-Terminal':token }, ...(body === undefined ? {signal:AbortSignal.timeout(10000)} : { body:JSON.stringify(body) }) });
   const data = await response.json();
   if(response.status===403&&data.error==='Reload Super Terminal to reconnect.'&&retry){await renewToken();return api(url,body,method,false);}
   if (!response.ok) throw new Error(data.error || 'Connection failed'); return data;
@@ -252,7 +266,7 @@ async function inspectRuntimeBrowser(id,url){
 }
 async function exportRuntime(id){
   const v=views.get('runtime:'+id);if(!v)return;v.runtime||={};if(v.runtime.exporting)return;v.runtime.exporting=true;v.runtime.error=null;v.runtime.notice=null;renderWorkView('runtime:'+id,v);
-  try{const response=await fetch('/api/sessions/'+encodeURIComponent(id)+'/changes',{headers:{'X-Super-Terminal':token},signal:AbortSignal.timeout(60000)});if(!response.ok)throw new Error((await response.json()).error);const patch=await response.text();
+  try{const response=await fetch('/api/sessions/'+encodeURIComponent(id)+'/changes',{redirect:'error',headers:{'X-Super-Terminal':token},signal:AbortSignal.timeout(60000)});if(!response.ok)throw new Error((await response.json()).error);const patch=await response.text();
     if(!patch){v.runtime.notice='No saved changes from the captured source.';return;}
     if(window.superTerminalDesktop?.saveRuntimePatch){const result=await window.superTerminalDesktop.saveRuntimePatch(id,patch);v.runtime.notice=result.saved?'Patch saved. Review it before applying it to your project.':'Export canceled. Saved work remains in the runtime.';return;}
     const url=URL.createObjectURL(new Blob([patch],{type:'text/plain'})),link=document.createElement('a');link.href=url;link.download='agent-'+id+'.patch';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);v.runtime.notice='Patch prepared for download. The runtime and original checkout were preserved.';
@@ -664,7 +678,7 @@ async function refresh() {
     }
   } catch(e) { serviceFailed=true;$('#service-status').hidden=false;$('#service-status span').textContent='Connection unavailable: '+e.message;if(!state)$('#environment-status').textContent='Reconnecting…';else{sidebar();renderGraph();} } finally { refreshing=false; }
 }
-$('#retry-service').onclick=()=>refresh();
+$('#retry-service').onclick=()=>{webAuthCancelled=false;refresh();};
 $('#environment').onchange = e => {
   sessionEnvironment=e.target.value;localStorage.setItem('sessionEnvironment',sessionEnvironment);
   if(sessionEnvironment!=='all'){environment=sessionEnvironment;localStorage.setItem('environment',environment);}

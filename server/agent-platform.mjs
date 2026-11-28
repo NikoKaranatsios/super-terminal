@@ -20,7 +20,7 @@ function runInput(bin, args, input) {
     child.stdin.end(input);
   });
 }
-export async function prepareBridge(session, root, port) {
+export async function prepareBridge(session, root, port, agentPort) {
   const source = path.join(root, 'server/bridge.py');
   const config = { id: session.id, attemptId: session.attemptId || session.id, assignmentRevision: session.assignmentRevision || 0, taskId: session.taskId || session.scope?.goalId || null, token: session.agentToken, url: `http://127.0.0.1:${port}`, hostHeader: `127.0.0.1:${port}` };
   if (session.host === 'local') {
@@ -30,11 +30,21 @@ export async function prepareBridge(session, root, port) {
     fs.writeFileSync(configPath, JSON.stringify(config), { mode: 0o600 });
     return { configPath, command: `python3 ${quote(source)}`, sshArgs: [] };
   }
-  const remotePort = 30000 + (parseInt(session.id.replaceAll('-', '').slice(0, 6), 16) % 25000);
-  config.url = `http://127.0.0.1:${remotePort}`;
+  if (!Number.isInteger(agentPort) || agentPort <= 0 || agentPort === port) throw new Error('A separate scoped agent listener is required for SSH forwarding.');
+  const forward = remoteBridgeAddress(session.id, agentPort);
+  config.url = forward.url;
+  config.hostHeader = forward.hostHeader;
   const install = `import os,json,sys,pathlib\nj=json.load(sys.stdin)\np=pathlib.Path.home()/'.super-terminal'\np.mkdir(mode=0o700,exist_ok=True)\nf=p/('agent-'+j['config']['id']+'.json')\nb=p/'agents'/j['config']['id'];b.mkdir(mode=0o700,parents=True,exist_ok=True)\nfor dest,content in [(b/'bridge.py',j['source']),(f,json.dumps(j['config']))]:\n fd=os.open(str(dest),os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)\n with os.fdopen(fd,'w') as out:out.write(content)\nprint(str(f))`;
   const configPath = await runInput('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', session.host, `${session.remoteUser ? 'sudo -n -u '+quote(session.remoteUser)+' ' : ''}python3 -c ${quote(install)}`], JSON.stringify({ source: fs.readFileSync(source, 'utf8'), config }));
-  return { configPath, command: `python3 ${quote(path.posix.join(path.posix.dirname(configPath), 'agents', session.id, 'bridge.py'))}`, sshArgs: ['-o', 'ExitOnForwardFailure=yes', '-R', `127.0.0.1:${remotePort}:127.0.0.1:${port}`] };
+  return { configPath, command: `python3 ${quote(path.posix.join(path.posix.dirname(configPath), 'agents', session.id, 'bridge.py'))}`, sshArgs: forward.sshArgs };
+}
+export function remoteBridgeAddress(id, agentPort) {
+  const remotePort = 30000 + (parseInt(id.replaceAll('-', '').slice(0, 6), 16) % 25000);
+  return {
+    url: `http://127.0.0.1:${remotePort}`,
+    hostHeader: `127.0.0.1:${agentPort}`,
+    sshArgs: ['-o', 'ExitOnForwardFailure=yes', '-R', `127.0.0.1:${remotePort}:127.0.0.1:${agentPort}`]
+  };
 }
 export function startupPrompt(session, bridge, role, task = '') {
   return `${role}

@@ -1,3 +1,4 @@
+import ownerAuth from '../shared/owner-auth.cjs';
 import path from 'node:path';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -34,7 +35,7 @@ async function main() {
   if (operation !== 'apply' || !directory || !archive || policy !== '--keep-current-project-fields' || extra.length) {
     throw new Error('Usage: node scripts/recover-workspace.mjs preview DATA_DIRECTORY\nOr, outside Super Terminal after quitting it: node scripts/recover-workspace.mjs apply DATA_DIRECTORY NEW_PRIVATE_ARCHIVE --keep-current-project-fields');
   }
-  const port = Number(process.env.PORT || 4317);
+  const port = Number(process.env.PORT || ownerAuth.ownerPort);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid service port.');
   const result = await withOfflineService(port, assertOffline => applyWorkspaceRecovery(directory, archive, { assertOffline }));
   console.log(JSON.stringify(result, null, 2));

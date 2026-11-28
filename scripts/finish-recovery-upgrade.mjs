@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import ownerAuth from '../shared/owner-auth.cjs';
 import buildIdentityModule from '../shared/build-identity.cjs';
 import { applyWorkspaceRecovery, previewWorkspaceRecovery } from '../server/workspace-reconcile.mjs';
 import { installDesktop, APP_ID } from './desktop-install.mjs';
@@ -35,9 +36,7 @@ async function appClient(config, expectedBuild) {
   const health = await response.json();
   const dataKey = createHash('sha256').update(path.resolve(config.dataDir)).digest('hex');
   if (!response.ok || health.product !== 'super-terminal' || health.protocol !== 2 || health.dataKey !== dataKey || (expectedBuild && health.buildId !== expectedBuild)) throw new Error('The running service has a different identity. It was left untouched.');
-  const html = await (await fetch(origin + '/', { signal: AbortSignal.timeout(5000) })).text();
-  const token = html.match(/<meta name="super-terminal-token" content="([a-f0-9]{64})">/)?.[1];
-  if (!token) throw new Error('Cannot authenticate the local app.');
+  const token = ownerAuth.readOwnerToken(config.dataDir, config.port);
   return async (endpoint, body, timeout = 10000) => {
     const result = await fetch(origin + endpoint, { method: body ? 'POST' : 'GET',
       headers: { 'x-super-terminal': token, ...(body ? { 'content-type': 'application/json' } : {}) },
@@ -78,7 +77,7 @@ async function main() {
   const [manifest, flag, ...extra] = process.argv.slice(2);
   if (!manifest || flag !== '--apply' || extra.length) throw new Error('Usage: node scripts/finish-recovery-upgrade.mjs PRIVATE_MANIFEST --apply');
   const config = validateUpgradeManifest(JSON.parse(fs.readFileSync(manifest, 'utf8')));
-  if (config.dataDir !== path.join(os.homedir(), '.super-terminal') || config.appFolder !== path.join(os.homedir(), 'Applications') || config.port !== 4317) throw new Error('The integrated finisher supports the default personal installation only. Use the separate offline recovery command for a custom installation.');
+  if (config.dataDir !== path.join(os.homedir(), '.super-terminal') || config.appFolder !== path.join(os.homedir(), 'Applications') || config.port !== ownerAuth.ownerPort) throw new Error('The integrated finisher supports the default personal installation only. Use the separate offline recovery command for a custom installation.');
   if (buildIdentityModule.buildIdentity(sourceRoot) !== config.buildId || recoveryToolIdentity() !== config.toolHash) throw new Error('The prepared source/tools changed. Re-verify the upgrade before running it.');
   const target = path.join(config.appFolder, 'Super Terminal.app');
   const receiptFile = path.resolve(manifest) + '.receipt.json';

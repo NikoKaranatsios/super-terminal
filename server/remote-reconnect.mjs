@@ -2,7 +2,7 @@ import {run,env,quote,tmuxRun,home,shell} from './core.mjs';
 import {prepareBridge,allowedHosts} from './agent-platform.mjs';
 import {identifyTmuxPanes} from './discovery.mjs';
 const locks=new Map();
-export async function reconnectRemote(session,{root,port,runner=run,mux=tmuxRun,bridge=prepareBridge,hosts=allowedHosts}={}){
+export async function reconnectRemote(session,{root,port,agentPort,runner=run,mux=tmuxRun,bridge=prepareBridge,hosts=allowedHosts}={}){
   if(!session||session.kind!=='managed'||session.host==='local'||!hosts.includes(session.host))throw new Error('Choose an existing managed remote agent.');
   if(session.enrollmentRevokedAt||!session.agentToken)throw new Error('This enrollment ended. Start a fresh managed agent.');
   if(locks.has(session.id))return locks.get(session.id);
@@ -17,7 +17,7 @@ export async function reconnectRemote(session,{root,port,runner=run,mux=tmuxRun,
       if(!inspected.processInspectionHealthy)throw new Error('Cannot inspect the current SSH transport safely. Try again after discovery recovers.');
       if(inspected.processCommands.includes('ssh'))return {ok:true,result:'The existing SSH transport is still connected.'};
     }
-    const config=await bridge(session,root,port);
+    const config=await bridge(session,root,port,agentPort);
     const ssh=['ssh','-tt','-o','BatchMode=yes','-o','ConnectTimeout=10',...config.sshArgs,session.host,own(`exec tmux attach-session -t ${quote(session.tmuxName)}`)].map(quote).join(' ');
     const command=[shell,'-lc',`${ssh}; printf '\\n[Remote connection ended. Use Reconnect remote.]\\n'; exec ${quote(shell)} -l`].map(quote).join(' ');
     if(pane)await mux(['respawn-pane','-k','-t',session.tmuxName,command]);

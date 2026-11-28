@@ -45,7 +45,7 @@ export async function reviewFixture() {
         res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));return;
       }
       if(url.pathname==='/app.js'||url.pathname==='/app.css'){res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(directory,url.pathname.slice(1))));return;}
-      res.setHeader('Content-Type','text/html');res.end(fs.readFileSync('src/index.html','utf8').replace('__TOKEN__','fixture').replace('__BUILD__','fixture').replace('__DATA_KEY__','fixture'));
+      res.setHeader('Content-Type','text/html');res.end(fs.readFileSync('src/index.html','utf8').replace('__BUILD__','fixture').replace('__DATA_KEY__','fixture'));
     }catch(error){res.statusCode=500;res.end(JSON.stringify({error:error.message}));}
   });
   const sockets=new WebSocketServer({server});sockets.on('connection',(socket,request)=>{socket.on('message',bytes=>{const message=JSON.parse(bytes);if(message.type==='input')terminalInput.push({id:new URL(request.url,'http://fixture').searchParams.get('id'),data:message.data});});socket.send(JSON.stringify({type:'ready'}));socket.send(JSON.stringify({type:'output',data:'Example terminal\r\nReady for review.\r\n'}));});

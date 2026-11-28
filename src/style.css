@@ -380,3 +380,11 @@ h1{margin:0 0 18px;font-size:13px;font-weight:500;color:var(--text)}
 @media(max-width:720px){#window-toolbar #working-session{order:5;flex-basis:100%;max-width:none;padding:0}.agent-message,.team-compose{max-height:45%}.message-context{flex-wrap:wrap}.compose-shortcut{margin-left:0}.team-recipient select{max-width:240px}}
 
 .team-heading{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.team-heading h2{margin:0}.team-project{font-size:11px;color:#bdcfe1;padding:3px 0}.team-members{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:7px;margin:10px 0}.team-members .agent{background:var(--sidebar);border:1px solid var(--border);border-radius:3px}.team-strip>.work-hint{margin-top:8px}
+
+#owner-auth{background:var(--chrome);color:var(--text);border:1px solid var(--border);max-width:calc(100vw - 2rem)}
+#owner-auth::backdrop{background:#000b}
+#owner-auth form{display:grid;gap:12px}
+#owner-auth h2{font:inherit;color:var(--accent);margin:0}
+#owner-auth label{display:grid;gap:6px}
+#owner-auth input{width:min(24rem,100%);padding:6px}
+#owner-auth button{justify-self:start}

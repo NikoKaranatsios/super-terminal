@@ -1,4 +1,5 @@
 import express from 'express';
+import ownerAuth from '../shared/owner-auth.cjs';
 import buildIdentityModule from '../shared/build-identity.cjs';
 import { diagnostics } from './state-schema.mjs';
 import http from 'node:http';
@@ -43,7 +44,14 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const buildId=buildIdentityModule.buildIdentity(root);
 const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
 const dataKey=createHash('sha256').update(path.resolve(dataDir)).digest('hex');
-const port = Number(process.env.PORT || 4317);
+const port = Number(process.env.PORT || ownerAuth.ownerPort);
+const configuredAgentPort = Number(process.env.SUPER_TERMINAL_AGENT_PORT ?? (port === ownerAuth.ownerPort ? ownerAuth.legacyAgentPort : 0));
+if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === ownerAuth.legacyAgentPort ||
+    !Number.isInteger(configuredAgentPort) || configuredAgentPort < 0 || configuredAgentPort > 65535 ||
+    (configuredAgentPort > 0 && configuredAgentPort < 1024) || configuredAgentPort === port) {
+  throw new Error('Use distinct loopback ports for the owner and agent APIs. Port 4317 is reserved for legacy agent tunnels.');
+}
+let agentPort;
 const token = randomBytes(32).toString('hex');
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const origins = new Set([...hosts].map(h => `http://${h}`));
@@ -148,6 +156,16 @@ function backgroundStatus() {
 const providers = ['codex', 'claude', 'grok', 'shell'];
 const app = express();
 const server = http.createServer(app);
+const agentApp = express();
+const agentServer = http.createServer(agentApp);
+agentApp.disable('x-powered-by');
+agentApp.use((req, res, next) => {
+  if (req.method !== 'POST' || req.url !== '/api/agent') return res.sendStatus(404);
+  if (req.headers.host !== `127.0.0.1:${agentPort}` || req.headers.origin ||
+      req.headers['x-super-terminal-browser'] !== undefined) return res.sendStatus(403);
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   if(req.headers['x-super-terminal-browser']!==undefined)return res.status(403).send('Agent browsers cannot access the control service.');
@@ -167,14 +185,18 @@ app.get('/desktop-health', (req, res) => res.json({
 function authorized(value) {
   return typeof value === 'string' && Buffer.byteLength(value) === Buffer.byteLength(token) && timingSafeEqual(Buffer.from(value), Buffer.from(token));
 }
+function authenticateAgent(req, res, next) {
+  const credential = req.headers['x-super-terminal-agent'];
+  req.agent = store.state.sessions.find(s => s.agentToken && s.agentToken === credential &&
+    !s.enrollmentRevokedAt && s.status !== 'stopped' && store.state.lifecycle[s.id] !== 'stopped');
+  if (!req.agent) return res.status(403).json({ error: 'Agent credential required.' });
+  next();
+}
 app.use('/api', (req, res, next) => {
-  if (req.path === '/agent' && req.method === 'POST') {
-    req.agent = store.state.sessions.find(s => s.agentToken && s.agentToken === req.headers['x-super-terminal-agent'] && !s.enrollmentRevokedAt && s.status !== 'stopped' && store.state.lifecycle[s.id] !== 'stopped');
-    if (req.agent) return next();
-  }
+  if (req.path === '/agent' && req.method === 'POST') return authenticateAgent(req, res, next);
   return authorized(req.headers['x-super-terminal']) ? next() : res.status(403).json({ error: 'Reload Super Terminal to reconnect.' });
 });
-app.get('/', (req, res) => res.type('html').send(fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8').replace('__TOKEN__', token).replace('__BUILD__',buildId).replace('__DATA_KEY__',dataKey)));
+app.get('/', (req, res) => res.type('html').send(fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8').replace('__BUILD__',buildId).replace('__DATA_KEY__',dataKey)));
 app.use(express.static(path.join(root, 'dist'), { index: false }));
 const route = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 
@@ -343,7 +365,7 @@ async function createSessionUnlocked(body) {
   session.mission = typeof body.task === 'string' ? body.task.slice(0, 12000) : team?.mission || assigned?.notes || '';
   if(!isolated)session.preflight=await launchPreflight(session);
   try{
-  const bridge = isolated?{command:'python3 /opt/st/bridge.py',runtime:true}:await prepareBridge(session, root, port);
+  const bridge = isolated?{command:'python3 /opt/st/bridge.py',runtime:true}:await prepareBridge(session, root, port, agentPort);
   let task = typeof body.task === 'string' && body.task.trim() ? body.task.slice(0, 12000) : team?.mission || '';
   if (session.scope) task += `\n\nAssignment scope:\n${JSON.stringify(agentScopeContext(store.state, session), null, 2)}\nWork only in your assigned project. Report completed work and blockers through the mailbox; never mark success without verification.`;
   const role = typeof body.prompt === 'string' ? body.prompt.slice(0, 12000) : store.state.prompts[provider] || defaultPrompt;
@@ -395,7 +417,7 @@ async function createSessionUnlocked(body) {
   return publicSession(session);
   }catch(error){if(isolated&&!session.execution)throw error;const cleanup=await rollbackLaunch(session,lifecycleContext);throw new Error(error.message+(cleanup.partial?' Launch cleanup was partial; the retained record lists each outcome.':''),{cause:error});}
 }
-app.post('/api/sessions/:id/reconnect',route(async(req,res)=>{const session=store.state.sessions.find(s=>s.id===req.params.id);const result=await reconnectRemote(session,{root,port});invalidate();res.json(result);}));
+app.post('/api/sessions/:id/reconnect',route(async(req,res)=>{const session=store.state.sessions.find(s=>s.id===req.params.id);const result=await reconnectRemote(session,{root,port,agentPort});invalidate();res.json(result);}));
 app.post('/api/sessions', route(async (req, res) => res.json(await createSession(req.body))));
 function updateManagedAgent(id, body, actor = 'you') {
   const session = store.state.sessions.find(s => s.id === id);
@@ -622,7 +644,7 @@ app.post('/api/messages', route(async (req, res) => {
   const to = store.state.sessions.find(s => s.id === req.body.to);
   res.json(sendMessage('you', req.body.to, req.body.message, to?.group || 'All sessions'));
 }));
-app.post('/api/agent', route(async (req, res) => {
+const handleAgent = route(async (req, res) => {
   const agent = req.agent;
   if (!agent) return res.status(403).json({ error: 'Agent credential required.' });
   const b = req.body;
@@ -666,7 +688,9 @@ app.post('/api/agent', route(async (req, res) => {
   }
   if (b.command === 'browser') return res.json(agent.execution?.kind==='container'?await sandboxes.browser(agent,b):await browsers.action(agent.id, b));
   throw new Error('Unknown agent command.');
-}));
+});
+app.post('/api/agent', handleAgent);
+agentApp.post('/api/agent', authenticateAgent, express.json({limit:'256kb'}), handleAgent);
 app.post('/api/browser/:id', route(async (req, res) => {
   const session=store.state.sessions.find(s=>s.id===req.params.id);
   if (!session) throw new Error('A managed agent session is required.');
@@ -753,7 +777,7 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
 server.on('upgrade', (req, raw, head) => {
   let url;
   try { url = new URL(req.url, `http://127.0.0.1:${port}`); } catch { return raw.destroy(); }
-  if (!hosts.has(req.headers.host) || !origins.has(req.headers.origin) || url.pathname !== '/terminal' || !authorized(url.searchParams.get('token'))) {
+  if (req.headers['x-super-terminal-browser'] !== undefined || !hosts.has(req.headers.host) || !origins.has(req.headers.origin) || url.pathname !== '/terminal' || !authorized(url.searchParams.get('token'))) {
     raw.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return raw.destroy();
   }
   wss.handleUpgrade(req, raw, head, ws => wss.emit('connection', ws, url));
@@ -819,16 +843,24 @@ wss.on('connection', async (ws, url) => {
   ws.on('close', cleanup);
   ws.on('error', cleanup);
 });
-app.use((err, req, res, next) => {
+function requestError(err, req, res, next) {
   if (err instanceof TypeError) console.error(`${req.method} ${req.path}: ${err.stack}`);
   const message = err.code === 'ENOENT' ? 'Working directory or command was not found.' : err.message;
   res.status(400).json({ error: message?.slice(0, 1500) || 'Something went wrong.' });
-});
+}
+app.use(requestError);
+agentApp.use(requestError);
 server.on('error', error => {
   console.error(error.code === 'EADDRINUSE' ? `Port ${port} is in use. Open http://127.0.0.1:${port} or set PORT to another port.` : error.message);
   process.exit(1);
 });
+await new Promise((resolve, reject) => {
+  agentServer.once('error', reject);
+  agentServer.listen(configuredAgentPort, '127.0.0.1', resolve);
+});
+agentPort = agentServer.address().port;
 server.listen(port, '127.0.0.1', () => {
+  ownerAuth.writeOwnerToken(dataDir, port, token);
   console.log(`Super Terminal → http://127.0.0.1:${port}\nAgent sessions persist in tmux when this server stops.`);
   process.parentPort?.postMessage({ type: 'ready', port });
   if (process.env.SUPER_TERMINAL_TEST !== '1') {
@@ -868,7 +900,9 @@ async function stop() {
   sandboxes.close();
   discoveryReader.close();historyReader.close();metadataReader.close();
   await browsers.close();
-  server.close(() => { clearTimeout(deadline); process.exit(0); });
+  await Promise.all([server, agentServer].map(listener => new Promise(resolve => listener.close(resolve))));
+  clearTimeout(deadline);
+  process.exit(0);
 }
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, stop);
 process.parentPort?.on('message', event => { if (event.data?.type === 'shutdown') stop(); });

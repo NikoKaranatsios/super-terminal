@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="super-terminal-build" content="__BUILD__"><meta name="super-terminal-data" content="__DATA_KEY__">
-<meta name="super-terminal-token" content="__TOKEN__">
   <title>Super Terminal</title><link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -41,6 +40,13 @@
     <div id="service-status" role="status" hidden><span></span><button id="retry-service">Try again</button></div>
 <span class="sr-only" id="tab-help">Use arrow keys to switch tabs. Press Delete to close a tab; agent processes keep running.</span><div id="workspace"></div><div id="view-cache" hidden></div>
   </main>
+  <dialog id="owner-auth" aria-labelledby="owner-auth-title">
+    <form method="dialog">
+      <h2 id="owner-auth-title">Owner sign-in</h2>
+      <label>Owner token <input name="token" type="password" required pattern="[a-f0-9]{64}" autocomplete="off"></label>
+      <button type="submit" value="connect">Connect</button>
+    </form>
+  </dialog>
   <div id="notice" role="status" aria-live="polite" hidden></div>
   <script src="/app.js" type="module"></script>
 </body>

@@ -1,3 +1,4 @@
+import ownerAuth from '../shared/owner-auth.cjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'st-sandbox-api-')),repo=pa
 const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));
 let child,token,logs='',team,parent,helper;const checks=[];
 const runtime=new SandboxRuntime({store:{state:{sessions:[],teams:[]}},dataDir:directory,root:process.cwd()});
-async function start(){child=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:String(port),SUPER_TERMINAL_DATA:directory,SUPER_TERMINAL_SOCKET:path.basename(directory),SUPER_TERMINAL_TEST:'1',CODEX_HOME:path.join(directory,'codex'),CLAUDE_CONFIG_DIR:path.join(directory,'claude'),GROK_HOME:path.join(directory,'grok')},stdio:['ignore','ignore','pipe']});child.stderr.on('data',d=>logs+=d);for(let i=0;i<100;i++){try{const page=await(await fetch(`http://127.0.0.1:${port}`)).text();token=page.match(/name="super-terminal-token" content="([^"]+)"/)?.[1];if(token)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw new Error('Fixture startup failed: '+logs);}
+async function start(){child=spawn(process.execPath,['server/index.mjs'],{env:{...process.env,PORT:String(port),SUPER_TERMINAL_DATA:directory,SUPER_TERMINAL_SOCKET:path.basename(directory),SUPER_TERMINAL_TEST:'1',CODEX_HOME:path.join(directory,'codex'),CLAUDE_CONFIG_DIR:path.join(directory,'claude'),GROK_HOME:path.join(directory,'grok')},stdio:['ignore','ignore','pipe']});child.stderr.on('data',d=>logs+=d);for(let i=0;i<100;i++){try{await fetch(`http://127.0.0.1:${port}/desktop-health`);token=ownerAuth.readOwnerToken(directory,port);if(token)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw new Error('Fixture startup failed: '+logs);}
 async function stop(){if(!child||child.exitCode!==null)return;child.kill('SIGTERM');await new Promise(r=>child.once('close',r));}
 async function api(route,body,method=body===undefined?'GET':'POST',expected=200){const response=await fetch(`http://127.0.0.1:${port}/api`+route,{method,headers:{'Content-Type':'application/json','X-Super-Terminal':token},body:body===undefined?undefined:JSON.stringify(body)});const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;}
 async function rpc(agent,payload){return JSON.parse(await runtime.docker('local',['exec','-i',agent.execution.container,'python3','/opt/st/bridge.py','rpc'],{input:JSON.stringify(payload),timeout:120000}));}

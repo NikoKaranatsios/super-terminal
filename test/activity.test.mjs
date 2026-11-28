@@ -42,7 +42,7 @@ test('SSH loss is not exit, paused agents remain live, actual exits alert once',
 });
 test('native watcher skips historical events, deduplicates and honors notification preference',async()=>{
   let events=[{id:'old'}],enabled=true;const delivered=[];
-  const watcher=watchActivity({origin:'http://127.0.0.1',interval:100000,deliver:e=>delivered.push(e.id),fetcher:async url=>url.endsWith('/')?{text:async()=>'<meta name="super-terminal-token" content="test">'}:{ok:true,json:async()=>({events,enabled})}});
+  const watcher=watchActivity({origin:'http://127.0.0.1',interval:100000,deliver:e=>delivered.push(e.id),getToken:()=> 'fixture',fetcher:async()=>({ok:true,json:async()=>({events,enabled})})});
   await new Promise(r=>setImmediate(r));
   events.push({id:'raw-completion',kind:'finished'});await watcher.poll();assert.deepEqual(delivered,[]);
   events.push({id:'new',kind:'conductor',notify:true});await watcher.poll();await watcher.poll();assert.deepEqual(delivered,['new']);
