@@ -119,3 +119,7 @@ npm run package:desktop  # build into release/
 ```
 
 `npm run build && npm run start:web` exposes the same local interface for development. Optional environment variables: `PORT` (4317), `SUPER_TERMINAL_DATA`, `SUPER_TERMINAL_SOCKET`, and `SUPER_TERMINAL_BROWSER`.
+
+## License
+
+Super Terminal is available under the [MIT License](LICENSE). The bundled Playwright seccomp profile retains its [Apache 2.0 license and attribution](runtime/NOTICE.md).

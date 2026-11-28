@@ -30,7 +30,7 @@ test('Conductor can create projects and teams, reporting partial launch failure'
   const result=await performAction({type:'start_team',name:'Review',text:'Review\nwithout edits',projectId:project.project.id,members:[{provider:'codex',role:'Lead',task:'Inspect'},{provider:'missing',role:'Check',task:'Verify'}]},c);
   assert.equal(result.started.length,1);assert.equal(result.errors.length,1);assert.equal(launches[0].projectId,project.project.id);assert.equal(launches[0].group,'Review');
   await assert.rejects(performAction({type:'start_agent',host:'not-enabled'},c),/not enabled/);
-  await assert.rejects(performAction({type:'start_team',name:'Large',text:'mission',members:Array(7).fill({})},c),/1–6/);
+  await assert.rejects(performAction({type:'start_team',name:'Large',text:'mission',cwd:process.cwd(),members:Array(7).fill({})},c),/1–6/);
 });
 test('cleanup keeps live terminals, provider histories and unrelated state',async()=>{
   const c=context();c.store.state.sessions=[{id:'live'},{id:'stopped'}];c.store.state.conductor={memory:'keep'};
@@ -65,7 +65,7 @@ test('working sessions start, track goals, wrap and carry unfinished work',async
   assert.equal(next.session.projects[0].goals[0].title,'Review logs');
 });
 test('task actions share completion validation and session pause does not signal agents',async()=>{
-  const c=context();c.history={all:async()=>[]};
+  const c=context();c.history={all:async()=>[{group:'App',host:'local',cwd:process.cwd()}]};
   const working=await performAction({type:'start_work_session',name:'Review',text:'App: Existing'},c);
   const project=working.session.projects[0];
   const created=await performAction({type:'create_goal',name:'New check',workSessionId:working.session.id,projectId:project.canonicalProjectId},c);
