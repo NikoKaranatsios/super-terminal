@@ -72,7 +72,7 @@ New managed provider launches retain the exact application-supplied prompt. Olde
 
 Start Docker in the selected environment. Open **Teams**, check availability and prepare the runtime image. Describe the project, roles and helper allowance in Conductor. Configuration opens a draft; it is never submitted silently.
 
-An isolated agent starts from committed HEAD in its own checkout and home. Your uncommitted host work stays in place. Sign into the provider inside that runtime's terminal. The standard image includes Codex and Claude; other providers require a compatible image. The runtime uses a private team network with IP-based restricted egress or offline mode. HTTPS tunnels to an allowed IP can reach workloads that share that IP.
+An isolated agent starts from committed HEAD in its own checkout and home. Sign into the provider inside that runtime's terminal. The standard image includes Codex and Claude. The private team network offers restricted egress or offline mode. Restricted HTTPS tunneling requires the TLS hostname to match an allowed destination. Encrypted traffic inside the tunnel can still use domain fronting where the destination supports it.
 
 **Runtime & browser** shows the source commit, agent state, parent/helpers and launch limits. Open its terminal, pause/resume or stop it, and inspect a preview such as http://localhost:3000 in its own Linux browser. This localhost belongs to the agent container.
 

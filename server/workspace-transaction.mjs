@@ -65,7 +65,9 @@ export function workspaceTransaction(root, io, prepare) {
         else io.unlinkSync(job.file);
         applied.push(job);
       }
-      io.writeFileSync(path.join(pending,'committed'), '', {flag:'wx',mode:0o600,flush:true});
+      const marker = path.join(pending,'commit-marker.tmp');
+      io.writeFileSync(marker, '', {flag:'wx',mode:0o600,flush:true});
+      io.renameSync(marker, path.join(pending,'committed'));
     } catch (error) {
       for (const job of applied.reverse()) {
         try {

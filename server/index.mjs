@@ -20,11 +20,12 @@ import { performAction, launchTeamMembers } from './conductor-actions.mjs';
 import { Coordinator, collectWork } from './coordinator.mjs';
 import { validateAutonomousAction } from './conductor-policy.mjs';
 import { ActivityMonitor } from './activity.mjs';
-import { allowedHosts, connections, defaultPrompt, prepareBridge, startupPrompt, publicSession } from './agent-platform.mjs';
+import { allowedHosts, connections, defaultPrompt, prepareBridge, startupPrompt, publicSession, agentListenPort } from './agent-platform.mjs';
 import { agentMcp, writeGrokProjectMcp } from './mcp-launch.mjs';
 import { parseTopics, workProgress, resolveScope, scopeContext, canCommunicate, carryProjects, mergeProjects, wrapSummary, resolveLaunchLocation } from './work-sessions.mjs';
 import { initializeTasks, createTask, updateTask, recordTaskEvent, taskSummary, taskDescendsFrom } from './tasks.mjs';
 import {reconnectRemote} from './remote-reconnect.mjs';
+import {agentAuthenticator, scopedAgentApp} from './agent-ingress.mjs';
 import {launchPreflight,launchState} from './launch-preflight.mjs';
 import { controlAgent, removeAgent, rollbackLaunch } from './lifecycle.mjs';
 import { classifyProjects, matchingAssignment, setProjectAssignment } from './project-classification.mjs';
@@ -45,14 +46,13 @@ const buildId=buildIdentityModule.buildIdentity(root);
 const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
 const dataKey=createHash('sha256').update(path.resolve(dataDir)).digest('hex');
 const port = Number(process.env.PORT || ownerAuth.ownerPort);
-const configuredAgentPort = Number(process.env.SUPER_TERMINAL_AGENT_PORT ?? (port === ownerAuth.ownerPort ? ownerAuth.legacyAgentPort : 0));
-if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === ownerAuth.legacyAgentPort ||
-    !Number.isInteger(configuredAgentPort) || configuredAgentPort < 0 || configuredAgentPort > 65535 ||
-    (configuredAgentPort > 0 && configuredAgentPort < 1024) || configuredAgentPort === port) {
-  throw new Error('Use distinct loopback ports for the owner and agent APIs. Port 4317 is reserved for legacy agent tunnels.');
+if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === ownerAuth.legacyAgentPort) {
+  throw new Error('Use a valid owner port. Port 4317 is reserved for legacy agent tunnels.');
 }
+const configuredAgentPort = agentListenPort(port, process.env.SUPER_TERMINAL_AGENT_PORT, allowedHosts.length > 0);
 let agentPort;
 const token = randomBytes(32).toString('hex');
+const bridgeInstance = randomUUID();
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const origins = new Set([...hosts].map(h => `http://${h}`));
 ensureEnvironmentDirectories(dataDir, home, connections);
@@ -156,16 +156,6 @@ function backgroundStatus() {
 const providers = ['codex', 'claude', 'grok', 'shell'];
 const app = express();
 const server = http.createServer(app);
-const agentApp = express();
-const agentServer = http.createServer(agentApp);
-agentApp.disable('x-powered-by');
-agentApp.use((req, res, next) => {
-  if (req.method !== 'POST' || req.url !== '/api/agent') return res.sendStatus(404);
-  if (req.headers.host !== `127.0.0.1:${agentPort}` || req.headers.origin ||
-      req.headers['x-super-terminal-browser'] !== undefined) return res.sendStatus(403);
-  res.set('Cache-Control', 'no-store');
-  next();
-});
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   if(req.headers['x-super-terminal-browser']!==undefined)return res.status(403).send('Agent browsers cannot access the control service.');
@@ -185,13 +175,7 @@ app.get('/desktop-health', (req, res) => res.json({
 function authorized(value) {
   return typeof value === 'string' && Buffer.byteLength(value) === Buffer.byteLength(token) && timingSafeEqual(Buffer.from(value), Buffer.from(token));
 }
-function authenticateAgent(req, res, next) {
-  const credential = req.headers['x-super-terminal-agent'];
-  req.agent = store.state.sessions.find(s => s.agentToken && s.agentToken === credential &&
-    !s.enrollmentRevokedAt && s.status !== 'stopped' && store.state.lifecycle[s.id] !== 'stopped');
-  if (!req.agent) return res.status(403).json({ error: 'Agent credential required.' });
-  next();
-}
+const authenticateAgent = agentAuthenticator(store);
 app.use('/api', (req, res, next) => {
   if (req.path === '/agent' && req.method === 'POST') return authenticateAgent(req, res, next);
   return authorized(req.headers['x-super-terminal']) ? next() : res.status(403).json({ error: 'Reload Super Terminal to reconnect.' });
@@ -417,7 +401,7 @@ async function createSessionUnlocked(body) {
   return publicSession(session);
   }catch(error){if(isolated&&!session.execution)throw error;const cleanup=await rollbackLaunch(session,lifecycleContext);throw new Error(error.message+(cleanup.partial?' Launch cleanup was partial; the retained record lists each outcome.':''),{cause:error});}
 }
-app.post('/api/sessions/:id/reconnect',route(async(req,res)=>{const session=store.state.sessions.find(s=>s.id===req.params.id);const result=await reconnectRemote(session,{root,port,agentPort});invalidate();res.json(result);}));
+app.post('/api/sessions/:id/reconnect',route(async(req,res)=>{const session=store.state.sessions.find(s=>s.id===req.params.id);const result=await reconnectRemote(session,{root,port,agentPort,bridgeInstance});invalidate();res.json(result);}));
 app.post('/api/sessions', route(async (req, res) => res.json(await createSession(req.body))));
 function updateManagedAgent(id, body, actor = 'you') {
   const session = store.state.sessions.find(s => s.id === id);
@@ -690,7 +674,8 @@ const handleAgent = route(async (req, res) => {
   throw new Error('Unknown agent command.');
 });
 app.post('/api/agent', handleAgent);
-agentApp.post('/api/agent', authenticateAgent, express.json({limit:'256kb'}), handleAgent);
+const agentApp = scopedAgentApp({agentPort:()=>agentPort, authenticateAgent, bridgeInstance, handleAgent});
+const agentServer = http.createServer(agentApp);
 app.post('/api/browser/:id', route(async (req, res) => {
   const session=store.state.sessions.find(s=>s.id===req.params.id);
   if (!session) throw new Error('A managed agent session is required.');

@@ -7,8 +7,14 @@ const exec=promisify(execFile),root=process.cwd(),connections=JSON.parse(fs.read
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'st-remote-acceptance-')),socket='st-remote-'+path.basename(dir);
 fs.writeFileSync(path.join(dir,'connections.json'),JSON.stringify(connections),{mode:0o600});fs.writeFileSync(path.join(dir,'state.json'),JSON.stringify({sessions:[],hosts:[],preferences:{automaticBriefing:false,notifyOnFinish:false},conductor:{loop:{state:'stopped'}}}));
 const fixture=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<title>Disposable remote browser check</title><h1>REMOTE_BROWSER_READY</h1>');});await new Promise(r=>fixture.listen(0,'127.0.0.1',r));
-const listener=http.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));const base=`http://127.0.0.1:${port}`;
-const child=spawn(process.execPath,['server/index.mjs'],{cwd:root,env:{...process.env,PORT:String(port),SUPER_TERMINAL_DATA:dir,SUPER_TERMINAL_SOCKET:socket,SUPER_TERMINAL_TEST:'1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE:'1',CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),GROK_HOME:path.join(dir,'grok')},stdio:['ignore','ignore','pipe']});let log='';child.stderr.on('data',c=>log=(log+c).slice(-4000));let token;
+const listeners=[http.createServer(),http.createServer()];
+await Promise.all(listeners.map(listener=>new Promise((resolve,reject)=>{
+ listener.once('error',reject);listener.listen(0,'127.0.0.1',resolve);
+})));
+const [port,agentPort]=listeners.map(listener=>listener.address().port);
+await Promise.all(listeners.map(listener=>new Promise(resolve=>listener.close(resolve))));
+const base=`http://127.0.0.1:${port}`;
+const child=spawn(process.execPath,['server/index.mjs'],{cwd:root,env:{...process.env,PORT:String(port),SUPER_TERMINAL_AGENT_PORT:String(agentPort),SUPER_TERMINAL_DATA:dir,SUPER_TERMINAL_SOCKET:socket,SUPER_TERMINAL_TEST:'1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE:'1',CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),GROK_HOME:path.join(dir,'grok')},stdio:['ignore','ignore','pipe']});let log='';child.stderr.on('data',c=>log=(log+c).slice(-4000));let token;
 const quote=s=>"'"+String(s).replaceAll("'","'\\''")+"'";
 const ssh=async(connection,command)=> (await exec('ssh',['-o','BatchMode=yes','-o','ConnectTimeout=6',connection.target,command],{timeout:75000,maxBuffer:1024*1024})).stdout.trim();
 const api=async(route,method='GET',body)=>{const r=await fetch(base+'/api'+route,{method,headers:{'x-super-terminal':token,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data;};

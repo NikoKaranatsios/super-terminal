@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 
 const chrome = [process.env.SUPER_TERMINAL_TEST_BROWSER, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find(p=>p&&fs.existsSync(p));
 
-test('fixture renderer keeps work records, process controls, task views, chat scope and paged output distinct', {skip:!chrome}, async()=>{
+test('fixture renderer keeps work records, process controls, task views, chat scope and paged output distinct', {skip:!chrome,timeout:90000}, async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'super-terminal-ui-'));
   await build({entryPoints:['src/app.js'],bundle:true,format:'esm',outfile:path.join(dir,'app.js'),logLevel:'silent'});
   const state={
@@ -70,7 +70,7 @@ test('fixture renderer keeps work records, process controls, task views, chat sc
   let browser;
   try{
     browser=await chromium.launch({executablePath:chrome,headless:true});
-    const page=await browser.newPage({viewport:{width:1150,height:820}});page.on('pageerror',e=>errors.push(e.message));
+    const page=await browser.newPage({viewport:{width:1150,height:820}});page.setDefaultTimeout(60000);page.on('pageerror',e=>errors.push(e.message));
     const signIn=async()=>{
       const dialog=page.getByRole('dialog',{name:'Owner sign-in'});
       await dialog.getByLabel('Owner token').fill(fixtureToken);

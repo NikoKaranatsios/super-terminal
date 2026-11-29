@@ -1,5 +1,5 @@
-FROM node:24-bookworm-slim
-LABEL org.super-terminal.egress-bind="team-subnet-v1"
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+LABEL org.super-terminal.egress-bind="team-subnet-sni-v2"
 ARG CODEX_VERSION=0.164.0
 ARG CLAUDE_VERSION=2.1.310
 ENV DEBIAN_FRONTEND=noninteractive

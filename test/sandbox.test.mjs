@@ -99,7 +99,9 @@ test('restricted gateway selects only its inspected team interface and rejects o
   }});
   await assert.rejects(runtime.ensureNetwork(team,team.runtime),/Rebuild the runtime image/);
   assert.ok(!commands.some(args=>args[0]==='create'));
-  bindLabel='team-subnet-v1';gatewayFound=true;oldGateway=true;
+  bindLabel='team-subnet-v1';
+  await assert.rejects(runtime.ensureNetwork(team,team.runtime),/HTTPS hostname checks/);
+  bindLabel='team-subnet-sni-v2';gatewayFound=true;oldGateway=true;
   await assert.rejects(runtime.ensureNetwork(team,team.runtime),/different binding/);
   gatewayFound=false;oldGateway=false;
   await runtime.ensureNetwork(team,team.runtime);

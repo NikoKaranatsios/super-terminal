@@ -3,6 +3,7 @@ import net from 'node:net';
 import dns from 'node:dns/promises';
 import os from 'node:os';
 import {pathToFileURL} from 'node:url';
+import {peekClientHello} from './tls-client-hello.mjs';
 
 // Check every IPv4 answer before pinning the connection to one address.
 export function publicAddress(ip) {
@@ -55,6 +56,7 @@ export function createProxy(domains, {authorize = (host, port) => destination(ho
   });
   server.on('connect', async (req, client, head) => {
     let upstream;
+    let accepted = false;
     client.on('error', () => upstream?.destroy());
     client.on('close', () => upstream?.destroy());
     try {
@@ -62,16 +64,28 @@ export function createProxy(domains, {authorize = (host, port) => destination(ho
       if (url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid tunnel.');
       const ip = await authorize(host, port);
       if (client.destroyed) return;
-      upstream = net.connect(port, ip, () => {
+      let buffered = [head];
+      // Host browsers have an address policy and also use CONNECT for plain
+      // WebSockets. The team gateway enforces the restricted hostname policy.
+      if (!browser) {
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-        if (head.length) upstream.write(head);
+        accepted = true;
+        buffered = await peekClientHello(client, head, host);
+        if (client.destroyed) return;
+      }
+      upstream = net.connect(port, ip, () => {
+        if (!accepted) client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        for (const chunk of buffered) upstream.write(chunk);
         client.pipe(upstream);
         upstream.pipe(client);
       });
       upstream.setTimeout(120000, () => upstream.destroy());
       upstream.on('error', () => client.destroy());
       upstream.on('close', () => client.destroy());
-    } catch { client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); }
+    } catch {
+      if (accepted) client.destroy();
+      else client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    }
   });
   if (browser) server.on('upgrade', async (req, client, head) => {
     let upstream;

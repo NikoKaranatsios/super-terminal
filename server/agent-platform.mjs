@@ -2,11 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { dataDir, env, quote, validHost } from './core.mjs';
+import ownerAuth from '../shared/owner-auth.cjs';
 
 const connectionsFile = path.join(dataDir, 'connections.json');
 export const connections = fs.existsSync(connectionsFile) ? JSON.parse(fs.readFileSync(connectionsFile, 'utf8')) : [];
 export const allowedHosts = connections.map(c => validHost(c.target));
 export const defaultPrompt = 'Work on the task I give you. Keep updates brief, preserve unrelated work, and ask before destructive actions. If no task is supplied, say you are ready and wait.';
+
+export function agentListenPort(ownerPort, configuredPort, sshEnabled) {
+  const port = Number(configuredPort ?? (sshEnabled || ownerPort === ownerAuth.ownerPort ? ownerAuth.legacyAgentPort : 0));
+  if (!Number.isInteger(port) || port === ownerPort || port < 0 || port > 65535 || (port > 0 && port < 1024)) {
+    throw new Error('Use distinct loopback ports for the owner and agent APIs.');
+  }
+  if (!port && sshEnabled) throw new Error('SSH requires a fixed SUPER_TERMINAL_AGENT_PORT.');
+  return port;
+}
 
 function runInput(bin, args, input) {
   return new Promise((resolve, reject) => {

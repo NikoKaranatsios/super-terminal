@@ -16,4 +16,4 @@ On Linux, use `npx --no-install playwright install --with-deps chromium` if syst
 
 Keep changes focused. Add regression coverage for behavior changes and update the related [implementation status](docs/implementation-status.md) and plan. Test with disposable workspace state, ports and tmux sockets. Use invented examples and redact logs. Keep real connection settings, credentials and provider transcripts out of issues and commits.
 
-Use the [private reporting process](SECURITY.md) for security issues and follow the [Code of Conduct](CODE_OF_CONDUCT.md) when participating.
+Follow the [Code of Conduct and its private contact instructions](CODE_OF_CONDUCT.md#enforcement) when participating. For vulnerabilities, see the [security policy](SECURITY.md).

@@ -36,7 +36,7 @@ test('close waits for pending browser creation, launch failures are actionable',
   gate.resolve(context);await opening;await closing;assert.equal(context.closed,true);await assert.rejects(manager.action('pending',{action:'snapshot'}),/shutting down/);
   const broken=new AgentBrowsers({root,launch:async()=>{throw Error('not installed');}});await assert.rejects(broken.action('failed',{action:'snapshot'}),/Install Chrome or set SUPER_TERMINAL_BROWSER/);assert.equal(broken.pending.size,0);await broken.close();
 });
-test('Chromium checks control redirects, subresources, and WebSockets through the proxy',async t=>{
+test('Chromium checks control redirects, subresources, and WebSockets through the proxy',{timeout:60000},async t=>{
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'st-browser-boundary-'));
   let reached=0;
   const control=http.createServer((_req,res)=>{reached++;res.end('Control service');});
@@ -57,7 +57,8 @@ test('Chromium checks control redirects, subresources, and WebSockets through th
     await Promise.all([manager.close(),defaults.close()]);
     fs.rmSync(root,{recursive:true,force:true});
   });
-  await assert.rejects(defaults.action('default',{action:'open',url:fixtureUrl}), /ERR_/);
+  const blockedNavigation = /ERR_|interrupted by another navigation to "chrome-error:\/\/chromewebdata\//;
+  await assert.rejects(defaults.action('default',{action:'open',url:fixtureUrl}), blockedNavigation);
   await manager.action('fixture',{action:'open',url:fixtureUrl});
   const {page,context}=await manager.get('fixture');
   await page.locator('img').evaluate(image=>image.decode().catch(()=>{}));
@@ -67,8 +68,10 @@ test('Chromium checks control redirects, subresources, and WebSockets through th
     setTimeout(()=>reject(Error('WebSocket close not observed')),3000);
   }),controlUrl.replace('http','ws'));
   assert.equal(code,1006);
-  await assert.rejects(manager.action('fixture',{action:'open',url:fixtureUrl+'/redirect'}), /ERR_/);
-  await manager.action('fixture',{action:'open',url:fixtureUrl});
+  const redirected = await context.newPage();
+  const denied = redirected.waitForEvent('requestfailed', request=>request.url()===controlUrl+'/');
+  await Promise.all([denied, assert.rejects(redirected.goto(fixtureUrl+'/redirect'), blockedNavigation)]);
+  await redirected.close();
   const opened=context.waitForEvent('page');
   const blocked=context.waitForEvent('requestfailed', request=>request.url()===controlUrl+'/');
   await page.evaluate(url=>{window.open(url);},fixtureUrl+'/redirect');

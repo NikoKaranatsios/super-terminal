@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Report abusive, harassing, or otherwise unacceptable behavior privately to the repository owner. Use the repository's **Security → Advisories → Report a vulnerability** form when a private reporting channel is needed. See the [reporting instructions](SECURITY.md). All complaints will be reviewed and investigated promptly and fairly.
+To report privately, contact the maintainer @NikoKaranatsios via GitHub (for example, open an issue asking for a private contact channel without including any details). Do not post details of the incident publicly. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

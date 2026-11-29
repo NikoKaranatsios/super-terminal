@@ -101,7 +101,7 @@ Ordinary terminal processes started outside the app cannot have their live scree
 
 ## Agent communication and browsers
 
-Managed agents receive a private Python helper and session-scoped credential. Only explicit team membership permits peer context sharing; equal names, folders or human working sessions do not. Remote agents connect through a loopback-only reverse SSH tunnel to the separate scoped agent listener. **Reconnect remote** restores the existing managed remote terminal and helper without launching another provider. Their credentials cannot control arbitrary terminals or call Conductor’s management API.
+Managed agents receive a private Python helper and session-scoped credential. Only explicit team membership permits peer context sharing; equal names, folders or human working sessions do not. Remote agents connect through a loopback-only reverse SSH tunnel to the separate scoped agent listener. **Reconnect remote** reattaches the existing managed remote terminal and verifies that its helper reaches the current backend. Their credentials cannot control arbitrary terminals or call Conductor’s management API.
 
 The helper exposes mailbox/context commands, scoped task creation and reports, legacy goal progress, and browser tools. A private outbox retains structured updates for retry. Agents report meaningful changes with short notes and completion evidence; collection needs no model or repeated document parsing. Implementation files can be linked as evidence, but private task state is kept outside repositories. Each agent browser owns its own persistent profile, cookies, and storage, separate from personal tabs. Host-mode agent browsers use a proxy that checks the resolved destination for each connection. Loopback, private, link-local and other reserved addresses are blocked by default. To preview a private development service, start Super Terminal with `SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE=1`. Owner and scoped API ports stay blocked. CLI permissions and approval mechanisms remain in effect.
 
@@ -123,7 +123,7 @@ npm run test:environments # opt-in checks against configured SSH targets
 npm run package:desktop  # build into release/
 ```
 
-For browser development, run `npm run build && npm run start:web`, open `http://127.0.0.1:4319`, and enter the owner token from the user-only `owner-4319.token` file in the data directory. The browser keeps it in memory for the page session. The owner port can be set with `PORT`. The separate agent port defaults to 4317 for the standard configuration. For custom or multiple instances, use `SUPER_TERMINAL_AGENT_PORT` to give each instance a distinct stable agent port. See the [upgrade notes](CHANGELOG.md) for existing tunnels.
+For browser development, run `npm run build && npm run start:web`, open `http://127.0.0.1:4319`, and enter the owner token from the user-only `owner-4319.token` file in the data directory. The browser keeps it in memory for the page session. The owner port can be set with `PORT`. The agent listener defaults to 4317 with the standard owner port or whenever SSH is configured. Use `SUPER_TERMINAL_AGENT_PORT` to give each additional SSH-enabled instance a distinct fixed agent port. See the [upgrade notes](CHANGELOG.md) for existing tunnels.
 
 ## License
 

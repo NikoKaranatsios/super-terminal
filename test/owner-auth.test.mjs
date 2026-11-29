@@ -7,10 +7,12 @@ import http from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {Duplex, PassThrough} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
 import {WebSocket} from 'ws';
 import ownerAuth from '../shared/owner-auth.cjs';
 import {remoteBridgeAddress} from '../server/agent-platform.mjs';
+import {agentAuthenticator,scopedAgentApp} from '../server/agent-ingress.mjs';
 
 test('owner credential reads require a regular, user-only file', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-owner-'));
@@ -88,4 +90,54 @@ test('bootstrap is credential-free and reverse forwarding reaches only scoped ag
   const response = await call({'x-super-terminal-agent':agentToken});
   assert.equal(response.status, 200);
   assert.equal((await response.json()).id, id);
+
+  const probe = await fetch(scoped+'/api/agent', {method:'POST',
+    headers:{...headers,'x-super-terminal-agent':agentToken},body:'{"command":"bridge_check"}'});
+  assert.equal(probe.status, 200);
+  const bridge = await probe.json();
+  assert.equal(bridge.id, id);
+  assert.match(bridge.instance, /^[a-f0-9-]{36}$/);
+});
+
+test('scoped ingress denies a context request revoked or stopped during body parsing', {timeout:5000}, async () => {
+  for (const change of ['revoked','stopped']) {
+    const agent = {id:'fixture',agentToken:'fixture-credential',status:'running'};
+    const store = {state:{sessions:[agent],lifecycle:{}}};
+    const server = http.createServer(scopedAgentApp({
+      agentPort:()=>4317, authenticateAgent:agentAuthenticator(store), bridgeInstance:'fixture-instance',
+      handleAgent:(_req, res)=>res.json({content:'Protected fixture context'})
+    }));
+    const reply = new PassThrough();
+    const socket = new Duplex({
+      read(){},
+      write(chunk, _encoding, callback) { reply.write(chunk, callback); },
+      final(callback) { reply.end(callback); }
+    });
+    try {
+      server.emit('connection', socket);
+      const body = '{"command":"context"}';
+      const continued = once(reply, 'data');
+      socket.push([
+        'POST /api/agent HTTP/1.1', 'Host: 127.0.0.1:4317', 'Expect: 100-continue', 'Connection: close',
+        'X-Super-Terminal-Agent: fixture-credential', 'Content-Type: application/json',
+        'Content-Length: '+body.length, '', body.slice(0,-1)
+      ].join('\r\n'));
+      assert.match((await continued)[0].toString(), /^HTTP\/1\.1 100 Continue/);
+      // Authentication has run, but the parser still needs the closing brace.
+      if (change === 'revoked') {
+        delete agent.agentToken;
+        agent.enrollmentRevokedAt = 'revoked';
+      } else {
+        store.state.lifecycle[agent.id] = 'stopped';
+      }
+      const chunks = [];
+      reply.on('data', bytes=>chunks.push(bytes));
+      const ended = once(reply, 'end');
+      socket.push(body.at(-1));
+      await ended;
+      const response = Buffer.concat(chunks).toString();
+      assert.match(response, /^HTTP\/1\.1 403/);
+      assert.doesNotMatch(response, /Protected fixture context/);
+    } finally { socket.destroy(); }
+  }
 });

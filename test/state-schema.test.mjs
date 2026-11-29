@@ -175,3 +175,41 @@ test('rollback failure leaves a write lock and the original recovery copy',t=>{
   const {jobs}=JSON.parse(fs.readFileSync(path.join(lock.pending,'journal.json'),'utf8'));
   assert.deepEqual(fs.readFileSync(jobs.find(job=>job.file===runtime).before),before);
 });
+
+test('a commit-marker flush failure and incomplete rollback leave no committed marker', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'st-workspace-marker-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const original = createStore(root);
+  original.state.projects = [{id:'one',name:'Before',host:'local'}];
+  original.save();
+  const runtime = path.join(root,'runtime','runtime.json');
+  const project = path.join(root,'workspaces','local','projects','one.md');
+  const beforeRuntime = fs.readFileSync(runtime);
+  const beforeProject = fs.readFileSync(project);
+  const io = {
+    ...fs,
+    writeFileSync(file, content, options) {
+      if (['committed','commit-marker.tmp'].includes(path.basename(file))) {
+        assert.equal(options.flush, true);
+        fs.writeFileSync(file, content, {...options,flush:false});
+        throw new Error('Injected marker flush failure');
+      }
+      fs.writeFileSync(file, content, options);
+    },
+    renameSync(from, to) {
+      if (to === runtime && from.endsWith('.before')) throw new Error('Injected rollback failure');
+      fs.renameSync(from, to);
+    }
+  };
+  const candidate = createStore(root,{io});
+  candidate.state.preferences = {fontSize:15};
+  candidate.state.projects[0].name = 'After';
+  assert.throws(()=>candidate.save(), /Injected marker flush failure.*Rollback was incomplete/);
+  assert.notDeepEqual(fs.readFileSync(runtime),beforeRuntime);
+  assert.deepEqual(fs.readFileSync(project),beforeProject);
+  const {pending} = JSON.parse(fs.readFileSync(path.join(root,'workspace-write.lock'),'utf8'));
+  assert.equal(fs.existsSync(path.join(pending,'committed')),false);
+  const {jobs} = JSON.parse(fs.readFileSync(path.join(pending,'journal.json'),'utf8'));
+  assert.deepEqual(fs.readFileSync(jobs.find(job=>job.file===runtime).before),beforeRuntime);
+  assert.throws(()=>createStore(root),/save is in progress or was interrupted/);
+});

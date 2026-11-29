@@ -47,13 +47,14 @@ export class SandboxRuntime {
   }
   async ensureGateway(team, p, names, subnet) {
     const bindLabel = 'org.super-terminal.egress-bind';
+    const bindPolicy = 'team-subnet-sni-v2';
     const image = JSON.parse(await this.docker(team.host,['image','inspect',p.image]))[0];
-    if (image.Config.Labels?.[bindLabel] !== 'team-subnet-v1') throw new Error('Rebuild the runtime image to enable team-only egress binding.');
+    if (image.Config.Labels?.[bindLabel] !== bindPolicy) throw new Error('Rebuild the runtime image to enable team-only egress binding and HTTPS hostname checks.');
     const policy = [`ST_ALLOWED_DOMAINS=${JSON.stringify(p.domains)}`,`ST_TEAM_SUBNET=${subnet}`];
     const found = await this.docker(team.host,['ps','-a','--filter',`name=^/${names.proxy}$`,'--format','{{.ID}}']);
     if (found.trim()) {
       const row = await this.inspectOwned(team.host,'container',names.proxy);
-      if (row.Config.Image !== p.image || row.Config.Labels?.[bindLabel] !== 'team-subnet-v1' || !policy.every(value => row.Config.Env?.includes(value))) {
+      if (row.Config.Image !== p.image || row.Config.Labels?.[bindLabel] !== bindPolicy || !policy.every(value => row.Config.Env?.includes(value))) {
         throw new Error('The retained gateway has a different binding or network policy. Release team runtime services and rebuild the runtime image before restarting.');
       }
       if (row.State.Running) return;
