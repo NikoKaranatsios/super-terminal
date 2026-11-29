@@ -26,8 +26,7 @@ function serverName(hello) {
   while (offset < hello.length) {
     const type = word();
     const extension = take(word());
-    // The outer name cannot establish the destination of an encrypted hello.
-    if (type === 0xfe0d) throw invalidHello();
+    // Only the outer ClientHello's cleartext name is visible, including with ECH.
     if (type !== 0) continue;
     if (name !== undefined || extension.length < 6 || extension[2] !== 0 ||
         extension.readUInt16BE(0) !== extension.length - 2 ||

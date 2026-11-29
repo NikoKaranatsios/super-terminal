@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {agentListenPort,remoteBridgeAddress} from '../server/agent-platform.mjs';
 import {reconnectRemote} from '../server/remote-reconnect.mjs';
 
@@ -7,16 +9,72 @@ const session = {id:'abcdef12-reconnect',kind:'managed',host:'fixture-host',tmux
   remoteUser:'fixture-owner',agentToken:'fixture-token'};
 const port = 1234;
 const agentPort = 4321;
-const bridgeInstance = 'current-fixture-instance';
+const bridgeSecret = 'current-fixture-secret';
+const run = promisify(execFile);
 
-function fixture({pane = 'zsh\t100', instance = bridgeInstance} = {}) {
+// Run the exact SSH probe with real HTTP serialization over an isolated
+// socket pair. A fixture occupies the forwarded port without an SSH server.
+const probeFixture = `import contextlib, hmac, http.client, http.server, io, json, pathlib, shlex, socket, sys, tempfile, threading
+from unittest.mock import patch
+
+command, secret, token = sys.argv[1:]
+python, isolated, execute, script, *args = shlex.split(shlex.split(command)[-1])
+assert [python, isolated, execute] == ['python3', '-I', '-c']
+agent, port, host, wait, *challenge = args
+requests = []
+
+class Listener(http.server.BaseHTTPRequestHandler):
+    def reply(self):
+        body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        requests.append([self.command, self.path, dict(self.headers), body.decode()])
+        nonce = self.headers.get('X-Super-Terminal-Nonce', '')
+        proof = hmac.new(secret.encode(), nonce.encode(), 'sha256').hexdigest() if secret else (challenge or [''])[-1]
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(proof)))
+        self.end_headers()
+        self.wfile.write(proof.encode())
+
+    do_GET = do_POST = reply
+    log_message = lambda *args: None
+
+def connect(connection):
+    assert (connection.host, connection.port) == ('127.0.0.1', int(port))
+    connection.sock, listener = socket.socketpair()
+    worker = threading.Thread(target=Listener, args=(listener, None, None), daemon=True)
+    worker.start()
+
+output = io.StringIO()
+with tempfile.TemporaryDirectory() as temp:
+    home = pathlib.Path(temp)
+    directory = home / '.super-terminal'
+    directory.mkdir()
+    (directory / ('agent-' + agent + '.json')).write_text(json.dumps({
+        'id': agent, 'url': 'http://127.0.0.1:' + port, 'hostHeader': host, 'token': token
+    }))
+    sys.argv = [execute, *args]
+    with patch.object(pathlib.Path, 'home', return_value=home), patch.object(http.client.HTTPConnection, 'connect', connect), contextlib.redirect_stdout(output):
+        try:
+            exec(script)
+        except SystemExit as result:
+            code = result.code
+print(json.dumps([code, output.getvalue(), requests]))
+`;
+
+function fixture({pane = 'zsh\t100', listenerSecret = bridgeSecret, remoteToken = session.agentToken} = {}) {
   const calls = [];
+  const requests = [];
   const options = {
-    hosts:['fixture-host'],root:'/fixture',port,agentPort,bridgeInstance,
+    hosts:['fixture-host'],root:'/fixture',port,agentPort,bridgeSecret,
     async runner(bin, args) {
       calls.push([bin,...args]);
       if (bin === 'ps') return {stdout:'100 1 zsh'};
-      if (args.at(-1).includes('bridge_check')) return {stdout:instance};
+      if (args.at(-1).includes('python3')) {
+        const {stdout} = await run('python3', ['-I','-c',probeFixture,args.at(-1),listenerSecret,remoteToken], {timeout:5000});
+        const [code, proof, received] = JSON.parse(stdout);
+        requests.push(...received);
+        if (code !== 0) throw new Error('Fixture probe failed.');
+        return {stdout:proof};
+      }
       return {stdout:''};
     },
     async mux(args) {
@@ -33,7 +91,7 @@ function fixture({pane = 'zsh\t100', instance = bridgeInstance} = {}) {
       return remoteBridgeAddress(agent.id, scopedPort);
     }
   };
-  return {calls,options};
+  return {calls,options,requests};
 }
 
 test('SSH uses a fixed scoped listener even with a custom owner port', () => {
@@ -54,7 +112,7 @@ test('remote reconnect checks original work and verifies the reattached helper w
   assert.match(respawn.at(-1), /attach-session/);
   assert.doesNotMatch(respawn.at(-1), /codex|claude|grok|tmux new-session/);
   assert.match(respawn.at(-1), /ExitOnForwardFailure=yes/);
-  assert.match(probe.at(-1), /bridge_check/);
+  assert.match(probe.at(-1), /\/api\/agent\/probe/);
   assert.match(probe.at(-1), /127\.0\.0\.1:4321/);
   assert.doesNotMatch(probe.at(-1), /fixture-token/);
 });
@@ -63,9 +121,9 @@ test('remote reconnect verifies new transports and refuses uninspectable wrapper
   const absent = fixture({pane:''});
   assert.equal((await reconnectRemote(session,absent.options)).ok,true);
   assert.equal(absent.calls.at(-2)[0],'new-session');
-  assert.match(absent.calls.at(-1).at(-1), /bridge_check/);
+  assert.match(absent.calls.at(-1).at(-1), /\/api\/agent\/probe/);
 
-  const stale = fixture({pane:'',instance:'previous-fixture-instance'});
+  const stale = fixture({pane:'',listenerSecret:'previous-fixture-secret'});
   await assert.rejects(reconnectRemote(session,stale.options), /reattached SSH transport could not be verified/);
 
   const {options} = fixture();
@@ -78,13 +136,33 @@ test('remote absence, revoked enrollment and existing SSH never launch another p
   await assert.rejects(reconnectRemote(session,{...options,runner:async()=>{throw new Error('Missing remote session');}}), /Missing remote session/);
   assert.deepEqual(calls,[]);
   assert.match((await reconnectRemote(session,options)).result, /still connected/);
-  assert.match(calls.at(-1).at(-1), /bridge_check/);
+  assert.match(calls.at(-1).at(-1), /\/api\/agent\/probe/);
   assert.ok(!calls.some(([command])=>command==='prepare-bridge' || command==='respawn-pane'));
 });
 
 test('a surviving SSH transport pointing at a previous backend instance is not accepted', async () => {
-  const {calls,options} = fixture({pane:'ssh',instance:'previous-fixture-instance'});
+  const {calls,options} = fixture({pane:'ssh',listenerSecret:'previous-fixture-secret'});
   await assert.rejects(reconnectRemote(session,options), /existing SSH transport could not reach this backend/);
-  assert.match(calls.at(-1).at(-1), /bridge_check/);
+  assert.match(calls.at(-1).at(-1), /\/api\/agent\/probe/);
   assert.ok(!calls.some(([command])=>command==='prepare-bridge' || command==='respawn-pane'));
+});
+
+test('an unrelated listener on the remote loopback port never receives the agent bearer', async () => {
+  const {options,requests} = fixture({pane:'ssh',listenerSecret:''});
+  await assert.rejects(reconnectRemote(session,options), /existing SSH transport could not reach this backend/);
+  assert.equal(requests.length, 1);
+  const [method, path, headers, body] = requests[0];
+  assert.equal(method,'GET');
+  assert.equal(path,'/api/agent/probe');
+  assert.equal(body,'');
+  assert.match(headers['X-Super-Terminal-Nonce'], /^[0-9a-f]{64}$/);
+  assert.ok(!Object.keys(headers).some(name=>name.toLowerCase()==='x-super-terminal-agent'));
+  assert.ok(!JSON.stringify(requests).includes(session.agentToken));
+});
+
+test('a verified backend still requires the current remote helper credential', async () => {
+  const {options,requests} = fixture({pane:'ssh',remoteToken:'stale-fixture-token'});
+  await assert.rejects(reconnectRemote(session,options), /existing SSH transport could not reach this backend/);
+  assert.equal(requests.length, 1);
+  assert.ok(!JSON.stringify(requests).includes('stale-fixture-token'));
 });

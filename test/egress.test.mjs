@@ -11,13 +11,19 @@ function lengthPrefix(bytes) {
   return Buffer.concat([length, bytes]);
 }
 
-function clientHello(hostname, {encrypted = false} = {}) {
+function clientHello(hostname, {greaseEch = false} = {}) {
   const extensions = [];
   if (hostname) {
     const entry = Buffer.concat([Buffer.of(0), lengthPrefix(Buffer.from(hostname))]);
     extensions.push(Buffer.of(0, 0), lengthPrefix(lengthPrefix(entry)));
   }
-  if (encrypted) extensions.push(Buffer.of(0xfe, 0x0d, 0, 1, 0));
+  if (greaseEch) {
+    const echOuter = Buffer.concat([
+      Buffer.of(0, 0, 1, 0, 1, 42), // Outer type, HPKE suite, config ID.
+      lengthPrefix(Buffer.alloc(32, 0x23)), lengthPrefix(Buffer.alloc(144, 0x45))
+    ]);
+    extensions.push(Buffer.of(0xfe, 0x0d), lengthPrefix(echOuter));
+  }
   const body = Buffer.concat([
     Buffer.of(3, 3), Buffer.alloc(32), Buffer.of(0, 0, 2, 0x13, 1, 1, 0),
     lengthPrefix(Buffer.concat(extensions))
@@ -30,9 +36,9 @@ function clientHello(hostname, {encrypted = false} = {}) {
 
 const record = payload => Buffer.concat([Buffer.of(22, 3, 3), lengthPrefix(payload)]);
 
-test('team CONNECT checks SNI before any upstream connection on a shared IP', {timeout:12000}, async t => {
+test('team CONNECT accepts ECH GREASE and enforces outer SNI before connecting', {timeout:12000}, async t => {
   const allowed = new Set(['allowed.test', 'also-allowed.test']);
-  const hello = clientHello('ALLOWED.test');
+  const hello = clientHello('ALLOWED.test', {greaseEch:true});
   const records = [record(hello.subarray(0, 2)), record(hello.subarray(2))];
   const tail = Buffer.of(23, 3, 3, 0, 1, 0);
   const expected = Buffer.concat([...records, tail]);
@@ -91,7 +97,8 @@ test('team CONNECT checks SNI before any upstream connection on a shared IP', {t
     record(clientHello('unlisted.test')),
     record(clientHello('also-allowed.test')),
     record(clientHello()),
-    record(clientHello('allowed.test', {encrypted:true})),
+    record(clientHello('unlisted.test', {greaseEch:true})),
+    record(clientHello(undefined, {greaseEch:true})),
     Buffer.from('GET / HTTP/1.1\r\n\r\n'),
     Buffer.of(22, 3, 3, 0xff, 0xff)
   ]) {

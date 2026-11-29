@@ -52,7 +52,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === ownerAuth
 const configuredAgentPort = agentListenPort(port, process.env.SUPER_TERMINAL_AGENT_PORT, allowedHosts.length > 0);
 let agentPort;
 const token = randomBytes(32).toString('hex');
-const bridgeInstance = randomUUID();
+const bridgeSecret = randomBytes(32);
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const origins = new Set([...hosts].map(h => `http://${h}`));
 ensureEnvironmentDirectories(dataDir, home, connections);
@@ -401,7 +401,7 @@ async function createSessionUnlocked(body) {
   return publicSession(session);
   }catch(error){if(isolated&&!session.execution)throw error;const cleanup=await rollbackLaunch(session,lifecycleContext);throw new Error(error.message+(cleanup.partial?' Launch cleanup was partial; the retained record lists each outcome.':''),{cause:error});}
 }
-app.post('/api/sessions/:id/reconnect',route(async(req,res)=>{const session=store.state.sessions.find(s=>s.id===req.params.id);const result=await reconnectRemote(session,{root,port,agentPort,bridgeInstance});invalidate();res.json(result);}));
+app.post('/api/sessions/:id/reconnect',route(async(req,res)=>{const session=store.state.sessions.find(s=>s.id===req.params.id);const result=await reconnectRemote(session,{root,port,agentPort,bridgeSecret,lifecycle:store.state.lifecycle});invalidate();res.json(result);}));
 app.post('/api/sessions', route(async (req, res) => res.json(await createSession(req.body))));
 function updateManagedAgent(id, body, actor = 'you') {
   const session = store.state.sessions.find(s => s.id === id);
@@ -674,7 +674,7 @@ const handleAgent = route(async (req, res) => {
   throw new Error('Unknown agent command.');
 });
 app.post('/api/agent', handleAgent);
-const agentApp = scopedAgentApp({agentPort:()=>agentPort, authenticateAgent, bridgeInstance, handleAgent});
+const agentApp = scopedAgentApp({agentPort:()=>agentPort, authenticateAgent, bridgeSecret, handleAgent});
 const agentServer = http.createServer(agentApp);
 app.post('/api/browser/:id', route(async (req, res) => {
   const session=store.state.sessions.find(s=>s.id===req.params.id);

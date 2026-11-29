@@ -93,7 +93,7 @@ The [schema](../server/conductor-schema.json) currently permits:
 
 The owner service binds to `127.0.0.1`, validates Host and supplied Origin, and applies CSP. A random per-start token is stored in a user-owned `0600` file. Electron's main process supplies the token only to trusted application frames through preload IPC. Browser development takes explicit owner input. Owner HTTP calls retain `X-Super-Terminal`; terminal WebSockets require the credential and a valid Origin. The bootstrap and `/desktop-health` expose build identity without credentials.
 
-SSH forwards a separate loopback listener whose only route is `POST /api/agent`. It requires a valid `X-Super-Terminal-Agent` credential and rejects browser Origins. The local listener also accepts this route for existing local helpers. Both use the same scoped handler and project/team checks. The owner service and scoped listener never share a port.
+SSH forwards a separate loopback listener. Its `POST /api/agent` route requires a valid `X-Super-Terminal-Agent` credential and applies the same scoped handler and project/team checks as the owner listener's route for local helpers. Its unauthenticated `GET /api/agent/probe` route answers reconnect challenges with an HMAC keyed by a per-process secret. The remote probe verifies the response before returning proof of its helper credential over SSH, keeping the bearer off the loopback connection. The scoped listener rejects browser Origins on both routes. [Scoped ingress](../server/agent-ingress.mjs), [reconnect probe](../server/remote-reconnect.mjs).
 
 | Surface | Capability |
 | --- | --- |

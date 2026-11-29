@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import {randomBytes} from 'node:crypto';
+import {createHmac,randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {Duplex, PassThrough} from 'node:stream';
@@ -91,12 +91,46 @@ test('bootstrap is credential-free and reverse forwarding reaches only scoped ag
   assert.equal(response.status, 200);
   assert.equal((await response.json()).id, id);
 
-  const probe = await fetch(scoped+'/api/agent', {method:'POST',
-    headers:{...headers,'x-super-terminal-agent':agentToken},body:'{"command":"bridge_check"}'});
+  const probe = await fetch(scoped+'/api/agent/probe', {headers:{'x-super-terminal-nonce':'ab'.repeat(32)}});
   assert.equal(probe.status, 200);
-  const bridge = await probe.json();
-  assert.equal(bridge.id, id);
-  assert.match(bridge.instance, /^[a-f0-9-]{36}$/);
+  assert.equal(probe.headers.get('cache-control'), 'no-store');
+  assert.match(await probe.text(), /^[a-f0-9]{64}$/);
+});
+
+test('the scoped listener signs valid reconnect challenges without accepting browser requests', async () => {
+  const bridgeSecret = randomBytes(32);
+  const server = http.createServer(scopedAgentApp({
+    agentPort:()=>4317, bridgeSecret,
+    authenticateAgent:()=>assert.fail('The probe needs no authentication'),
+    handleAgent:()=>assert.fail('The probe grants no agent access')
+  }));
+  async function request(nonce, headers = []) {
+    const reply = new PassThrough();
+    const socket = new Duplex({
+      read(){},
+      write(chunk, _encoding, callback) { reply.write(chunk, callback); },
+      final(callback) { reply.end(callback); }
+    });
+    const chunks = [];
+    reply.on('data', bytes=>chunks.push(bytes));
+    const ended = once(reply, 'end');
+    try {
+      server.emit('connection', socket);
+      socket.push([
+        'GET /api/agent/probe HTTP/1.1', 'Host: 127.0.0.1:4317', 'Connection: close',
+        'X-Super-Terminal-Nonce: '+nonce, ...headers, '', ''
+      ].join('\r\n'));
+      await ended;
+      return Buffer.concat(chunks).toString();
+    } finally { socket.destroy(); }
+  }
+  const nonce = 'ab'.repeat(32);
+  const [headers, proof] = (await request(nonce)).split('\r\n\r\n');
+  assert.match(headers, /^HTTP\/1\.1 200/);
+  assert.match(headers, /Cache-Control: no-store/i);
+  assert.equal(proof, createHmac('sha256',bridgeSecret).update(nonce).digest('hex'));
+  assert.match(await request('invalid'), /^HTTP\/1\.1 400/);
+  assert.match(await request(nonce, ['Origin: http://127.0.0.1:1234']), /^HTTP\/1\.1 403/);
 });
 
 test('scoped ingress denies a context request revoked or stopped during body parsing', {timeout:5000}, async () => {
@@ -104,7 +138,7 @@ test('scoped ingress denies a context request revoked or stopped during body par
     const agent = {id:'fixture',agentToken:'fixture-credential',status:'running'};
     const store = {state:{sessions:[agent],lifecycle:{}}};
     const server = http.createServer(scopedAgentApp({
-      agentPort:()=>4317, authenticateAgent:agentAuthenticator(store), bridgeInstance:'fixture-instance',
+      agentPort:()=>4317, authenticateAgent:agentAuthenticator(store), bridgeSecret:'fixture-secret',
       handleAgent:(_req, res)=>res.json({content:'Protected fixture context'})
     }));
     const reply = new PassThrough();
