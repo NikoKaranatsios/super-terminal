@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createStore } from '../server/core.mjs';
+import { ensureEnvironmentDirectories } from '../server/markdown-store.mjs';
 import { migrateState,diagnostics } from '../server/state-schema.mjs';
 
 function storedFiles(root) {
@@ -70,9 +71,10 @@ test('invalid saves and failed replacement leave the previous state and recovery
   const store=createStore(dir,{io});store.state.sessions.push({id:'new',agentToken:'secret-token'});assert.throws(()=>store.save(),/Pending file:/);
   assert.equal(fs.readFileSync(runtime,'utf8'),before);
   const pending=fs.readdirSync(dir).find(file=>file.startsWith('.pending-'));
-  const staged=fs.readdirSync(path.join(dir,pending)).map(name=>fs.readFileSync(path.join(dir,pending,name),'utf8'));
-  assert.ok(staged.some(body=>body.includes('"id": "new"')));
-  assert.equal(staged.filter(body=>body.includes('secret-token')).every(body=>body.trim().startsWith('{')), true);
+  const {jobs}=JSON.parse(fs.readFileSync(path.join(dir,pending,'journal.json'),'utf8'));
+  const staged=jobs.filter(job=>job.after).map(job=>[job.file,fs.readFileSync(job.after,'utf8')]);
+  assert.ok(staged.some(([,body])=>body.includes('"id": "new"')));
+  assert.equal(staged.filter(([,body])=>body.includes('secret-token')).every(([file])=>file===runtime), true);
   const markdown=fs.readdirSync(dir,{recursive:true}).filter(file=>String(file).endsWith('.md')).map(file=>fs.readFileSync(path.join(dir,file),'utf8')).join('\n');
   assert.doesNotMatch(markdown,/secret-token/);
 });
@@ -80,4 +82,96 @@ test('diagnostics expose counts and categories, excluding credentials, paths and
   const state={stateVersion:1,sessions:[{id:'private-id',token:'private-token',cwd:'/private/path'}],messages:[{text:'private-body'}],conductor:{turns:[{prompt:'private-prompt'}],loop:{state:'paused'}}};
   const result=diagnostics(state,{version:'fixture',protocol:2,resources:{terminalAttachments:2,secret:'private-secret'},sources:[{kind:'remote',host:'private-host',error:'private-error',healthy:false,stale:true}]});
   assert.doesNotMatch(JSON.stringify(result),/private-/);assert.equal(result.counts.sessions,1);assert.equal(result.sources[0].stale,true);
+});
+
+test('equal environment names and legacy aliases cannot delete another environment', t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'st-workspace-paths-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const data=path.join(root,'data'), config=path.join(data,'directories.json');
+  const connections=[{target:'alpha',name:'Local'},{target:'beta',name:'local'}];
+  const directories=ensureEnvironmentDirectories(data,root,connections);
+  assert.equal(new Set(Object.values(directories).map(value=>value.toLowerCase())).size,3);
+  assert.deepEqual(ensureEnvironmentDirectories(data,root,connections.map(row=>({...row,name:'Renamed'}))),directories);
+  const store=createStore(data);
+  store.state.projects=[
+    {id:'desktop',host:'local',name:'Desktop project'},
+    {id:'remote',host:'alpha',name:'SSH project'}
+  ];
+  store.save();
+  const unrelated=path.join(directories.local,'projects','unrelated.md');
+  fs.writeFileSync(unrelated,'An ordinary Markdown file');
+  store.state.projects=store.state.projects.filter(row=>row.host!=='alpha');
+  store.save();
+  assert.equal(fs.readFileSync(unrelated,'utf8'),'An ordinary Markdown file');
+  assert.deepEqual(createStore(data).state.projects.map(row=>row.id),['desktop']);
+
+  const alias=path.join(root,'linked-environment');
+  fs.symlinkSync(directories.local,alias);
+  for(const duplicate of [directories.local,directories.local.toLowerCase(),alias,path.join(directories.local,'nested')]){
+    fs.writeFileSync(config,JSON.stringify({...directories,alpha:duplicate}));
+    const before=fs.readFileSync(path.join(directories.local,'projects','desktop.md'));
+    assert.throws(()=>store.save(),/directory collision/);
+    assert.throws(()=>createStore(data),/directory collision/);
+    assert.deepEqual(fs.readFileSync(path.join(directories.local,'projects','desktop.md')),before);
+  }
+
+  fs.writeFileSync(config,JSON.stringify({local:directories.beta,beta:directories.local,alpha:directories.alpha}));
+  assert.throws(()=>createStore(data),/different environment/);
+  assert.throws(()=>store.save(),/different environment/);
+});
+
+test('replacement and deletion failures roll back all persisted records', t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'st-workspace-rollback-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const store=createStore(root);
+  store.state.projects=[{id:'one',name:'Previous',host:'local'},{id:'two',name:'Remove on save',host:'local'}];
+  store.save();
+  const pathFor=id=>path.join(root,'workspaces','local','projects',id+'.md');
+  const targets=[path.join(root,'runtime','runtime.json'),pathFor('one'),pathFor('two')];
+  const before=targets.map(file=>fs.readFileSync(file));
+  for(const failure of ['renameSync','unlinkSync']){
+    let changes=0;
+    const io=new Proxy(fs,{get(target,key){
+      if(!['renameSync','unlinkSync'].includes(key))return target[key];
+      return (...args)=>{
+        const destination = key==='renameSync'?args[1]:args[0];
+        if(key===failure && destination===pathFor(failure==='renameSync'?'one':'two')){
+          assert.ok(changes>0);
+          throw new Error('Injected partial save failure');
+        }
+        changes++;
+        return target[key](...args);
+      };
+    }});
+    const candidate=createStore(root,{io});
+    candidate.state.preferences={fontSize:15};
+    candidate.state.projects=[{id:'one',name:'New',host:'local'}];
+    assert.throws(()=>candidate.save(),/original files are intact/);
+    assert.deepEqual(targets.map(file=>fs.readFileSync(file)),before);
+    assert.equal(createStore(root).state.projects.length,2);
+  }
+});
+
+test('rollback failure leaves a write lock and the original recovery copy',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'st-workspace-rollback-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const original=createStore(root);
+  original.save();
+  const runtime=path.join(root,'runtime','runtime.json');
+  const before=fs.readFileSync(runtime);
+  const io=new Proxy(fs,{get(target,key){
+    if(key!=='renameSync')return target[key];
+    return (from,to)=>{
+      if(to.endsWith('new.md') || from.endsWith('.before'))throw new Error('Injected failure');
+      target.renameSync(from,to);
+    };
+  }});
+  const candidate=createStore(root,{io});
+  candidate.state.projects=[{id:'new',name:'New',host:'local'}];
+  candidate.state.preferences={fontSize:15};
+  assert.throws(()=>candidate.save(),/Rollback was incomplete/);
+  assert.throws(()=>createStore(root),/save is in progress or was interrupted/);
+  const lock=JSON.parse(fs.readFileSync(path.join(root,'workspace-write.lock'),'utf8'));
+  const {jobs}=JSON.parse(fs.readFileSync(path.join(lock.pending,'journal.json'),'utf8'));
+  assert.deepEqual(fs.readFileSync(jobs.find(job=>job.file===runtime).before),before);
 });

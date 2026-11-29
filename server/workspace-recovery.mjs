@@ -145,20 +145,21 @@ export function compareRecoverySources({ baseline, legacy, workspace }) {
 // changing during inspection. It is not a lock or permission to apply later.
 function observedReader(io) {
   const observations = new Map();
-  const signature = (method, args) => {
-    const value = io[method](...args);
+  const methods = ['readFileSync', 'readdirSync', 'existsSync', 'statSync', 'lstatSync', 'realpathSync'];
+  const digestOf = (method, value) => {
     if (method === 'readFileSync') return hash(Buffer.isBuffer(value) ? value : Buffer.from(value));
     if (method === 'readdirSync') return [...value].sort();
-    if (method === 'statSync') return { directory: value.isDirectory(), file: value.isFile() };
+    if (method === 'statSync' || method === 'lstatSync') {
+      return value ? { directory:value.isDirectory(), file:value.isFile(), symlink:value.isSymbolicLink() } : null;
+    }
     return value;
   };
+  const signature = (method, args) => digestOf(method, io[method](...args));
   const reader = {};
-  for (const method of ['readFileSync', 'readdirSync', 'existsSync', 'statSync']) reader[method] = (...args) => {
+  for (const method of methods) reader[method] = (...args) => {
     const value = io[method](...args);
     const key = JSON.stringify([method, ...args]);
-    const digest = method === 'readFileSync' ? hash(Buffer.isBuffer(value) ? value : Buffer.from(value))
-      : method === 'readdirSync' ? [...value].sort()
-        : method === 'statSync' ? { directory: value.isDirectory(), file: value.isFile() } : value;
+    const digest = digestOf(method,value);
     const prior = observations.get(key);
     if (prior && !equal(prior.digest, digest)) throw new Error('Recovery sources changed during inspection.');
     observations.set(key, { method, args, digest });
