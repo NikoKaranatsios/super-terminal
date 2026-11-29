@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sandboxPolicy,configureTeamRuntime,runtimeSummary} from '../server/sandbox-policy.mjs';
 import {requestHelper,reconcileHelperRequests} from '../server/delegation.mjs';
-import {publicAddress,destination} from '../runtime/egress.mjs';
+import {publicAddress,destination,teamBindAddress} from '../runtime/egress.mjs';
 import {SandboxRuntime,dockerCommand} from '../server/sandbox-runtime.mjs';
 import {performAction} from '../server/conductor-actions.mjs';
 import {validateState} from '../server/state-schema.mjs';
@@ -70,4 +70,41 @@ test('owner graph shows runtime ownership and helper lineage within its environm
   const f=fixture();f.parent.execution={kind:'container',state:'running',workspace:'/workspace/repo',networkMode:'offline'};f.store.state.sessions.push({...f.parent,id:'child',parentAgentId:'parent'});
   const graph=systemGraph(f.store.state);assert.ok(graph.nodes.some(n=>n.kind==='sandbox'&&n.open==='runtime:parent'));assert.ok(graph.edges.some(e=>e.from==='agent:parent'&&e.to==='agent:child'&&e.type==='delegation'));
   assert.equal(systemGraph(f.store.state,'another').nodes.some(n=>n.kind==='sandbox'),false);
+});
+
+test('restricted gateway selects only its inspected team interface and rejects old images',async()=>{
+  const interfaces={
+    team:[{address:'172.20.0.2',family:'IPv4',internal:false}],
+    bridge:[{address:'172.17.0.2',family:'IPv4',internal:false}],
+    lo:[{address:'127.0.0.1',family:'IPv4',internal:true}]
+  };
+  assert.equal(teamBindAddress('172.20.0.0/24',interfaces),'172.20.0.2');
+  assert.throws(()=>teamBindAddress('0.0.0.0/0',interfaces),/IPv4 subnet/);
+  assert.throws(()=>teamBindAddress('172.16.0.0/12',interfaces),/unique/);
+  assert.throws(()=>teamBindAddress('172.30.0.0/24',interfaces),/unique/);
+
+  const {store,team}=fixture();
+  const commands=[];
+  let bindLabel, gatewayFound=false, oldGateway=false;
+  const runtime=new SandboxRuntime({store,dataDir:'/synthetic',root:process.cwd(),command:async(_bin,args)=>{
+    commands.push(args);
+    const labels={'super-terminal.owner':runtime.owner,'org.super-terminal.egress-bind':bindLabel};
+    if(args[0]==='network'&&args[1]==='inspect')return JSON.stringify([{Labels:labels,Internal:true,IPAM:{Config:[{Subnet:'172.20.0.0/24'}]}}]);
+    if(args[0]==='image'&&args[1]==='inspect')return JSON.stringify([{Config:{Labels:labels}}]);
+    if(args[0]==='ps')return gatewayFound?'prior-gateway':'';
+    if(args[0]==='container'&&args[1]==='inspect')return JSON.stringify([{Config:{Labels:labels,Image:team.runtime.image,
+      Env:[`ST_ALLOWED_DOMAINS=${JSON.stringify(team.runtime.domains)}`,...(oldGateway?[]:['ST_TEAM_SUBNET=172.20.0.0/24'])]},
+      State:{Running:false},NetworkSettings:{Networks:{}}}]);
+    return '';
+  }});
+  await assert.rejects(runtime.ensureNetwork(team,team.runtime),/Rebuild the runtime image/);
+  assert.ok(!commands.some(args=>args[0]==='create'));
+  bindLabel='team-subnet-v1';gatewayFound=true;oldGateway=true;
+  await assert.rejects(runtime.ensureNetwork(team,team.runtime),/different binding/);
+  gatewayFound=false;oldGateway=false;
+  await runtime.ensureNetwork(team,team.runtime);
+  const create=commands.find(args=>args[0]==='create');
+  assert.ok(create.includes('ST_TEAM_SUBNET=172.20.0.0/24'));
+  assert.ok(create.includes(runtime.names(team).network));
+  assert.ok(!create.includes('-p')&&!create.includes('--publish'));
 });

@@ -13,8 +13,9 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 for (const wholeServer of [false, true]) {
   test(`closing ${wholeServer ? 'the server' : 'a session'} waits for an in-flight browser launch`, async t => {
-    let finishLaunch;
-    t.mock.method(chromium, 'launchPersistentContext', () => new Promise(resolve => { finishLaunch = resolve; }));
+    let finishLaunch, start;
+    const started = new Promise(resolve => { start = resolve; });
+    t.mock.method(chromium, 'launchPersistentContext', () => new Promise(resolve => { finishLaunch = resolve; start(); }));
     const context = new EventEmitter();
     let closed = 0;
     Object.assign(context, {
@@ -22,7 +23,9 @@ for (const wholeServer of [false, true]) {
       close: async () => { closed++; context.emit('close'); },
     });
     const browsers = new AgentBrowsers();
+    t.after(async () => { if (!wholeServer) await browsers.close(); });
     const opening = browsers.get('synthetic-session');
+    await started;
     let done = false;
     const closing = (wholeServer ? browsers.close() : browsers.action('synthetic-session', { action: 'close' })).then(() => { done = true; });
     await new Promise(resolve => setImmediate(resolve));

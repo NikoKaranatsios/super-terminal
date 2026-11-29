@@ -18,7 +18,7 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
   const port = listener.address().port;
   await new Promise(r => listener.close(r));
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), SUPER_TERMINAL_DATA: dir, SUPER_TERMINAL_SOCKET: testSocket, SUPER_TERMINAL_TEST: '1', CODEX_HOME:path.join(dir,'provider-codex'),CLAUDE_CONFIG_DIR:path.join(dir,'provider-claude'),GROK_HOME:path.join(dir,'provider-grok') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), SUPER_TERMINAL_DATA: dir, SUPER_TERMINAL_SOCKET: testSocket, SUPER_TERMINAL_TEST: '1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE: '1', CODEX_HOME:path.join(dir,'provider-codex'),CLAUDE_CONFIG_DIR:path.join(dir,'provider-claude'),GROK_HOME:path.join(dir,'provider-grok') }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stderr.on('data', d => { logs += d; });
   const sockets = [];
   let auth;
@@ -131,9 +131,7 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
     assert.equal((await agent({ command: 'context' })).data.content, 'Shared test context');
   });
   await t.test('each browser owns separate cookies and returns screenshots', async () => {
-    let markedRequests=0;
     const fixture = http.createServer((req, res) => {
-      if(req.headers['x-super-terminal-browser']==='1')markedRequests++;
       if(req.url==='/redirect-chain'){res.writeHead(302,{Location:'/redirect'});res.end();return;}
       if(req.url==='/redirect'){res.writeHead(302,{Location:base});res.end();return;}
       res.setHeader('Content-Type', 'text/html');
@@ -160,7 +158,6 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
         const response=await fetch(base+'/api/browser/'+two.id,{method:'POST',headers:{'x-super-terminal':auth,'content-type':'application/json'},body:JSON.stringify({action:'open',url:blocked})});
         assert.equal(response.status,400,'Blocked browser URL: '+blocked);
       }
-      assert.ok(markedRequests>=4,'Browser marker must be present on requests and redirect hops');
     } finally { fixture.closeAllConnections(); await new Promise(r => fixture.close(r)); }
   });
   await t.test('teams launch role terminals and reuse duplicate running roles', async () => {

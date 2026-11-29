@@ -102,7 +102,7 @@ const conductorHistory = {
 store.state.preferences ||= { fontSize: 13, automaticBriefing: true };
 store.state.preferences.notifyOnFinish ??= true;
 const activity = new ActivityMonitor(store);
-const browsers = new AgentBrowsers();
+const browsers = new AgentBrowsers({blockedPorts: () => [port, agentPort]});
 const sandboxes = new SandboxRuntime({store,dataDir,root,allowedHosts,call:async(session,payload)=>{
   const current=store.state.sessions.find(s=>s.id===session.id);
   if(!current?.agentToken||current.enrollmentRevokedAt)throw new Error('Agent enrollment ended.');

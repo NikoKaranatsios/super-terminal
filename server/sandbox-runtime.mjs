@@ -2,6 +2,7 @@ import {occupiesRuntimeSlot} from '../shared/runtime-state.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {isIPv4} from 'node:net';
 import {createHash} from 'node:crypto';
 import readline from 'node:readline';
 import {env,quote,validHost} from './core.mjs';
@@ -30,16 +31,41 @@ export class SandboxRuntime {
   }
   async ensureNetwork(team,p){
     const key=team.host+':'+team.id;if(this.networks.has(key))return this.networks.get(key);
-    const operation=(async()=>{const names=this.names(team),exists=await this.docker(team.host,['network','ls','--filter',`name=^${names.network}$`,'--format','{{.Name}}']);
-      if(exists.trim()){const row=await this.inspectOwned(team.host,'network',names.network);if(!row.Internal)throw new Error('The team network is not isolated.');}
-      else await this.docker(team.host,['network','create','--internal',...this.labels(team),names.network]);
-      if(p.network==='restricted'){
-        const found=await this.docker(team.host,['ps','-a','--filter',`name=^/${names.proxy}$`,'--format','{{.ID}}']);
-        if(found.trim()){const row=await this.inspectOwned(team.host,'container',names.proxy);if((row.Config.Env.find(s=>s.startsWith('ST_ALLOWED_DOMAINS='))!==`ST_ALLOWED_DOMAINS=${JSON.stringify(p.domains)}`||row.Config.Image!==p.image))throw new Error('The retained gateway has a different network policy. Stop the team runtime before reconfiguring it.');if(!row.State.Running)await this.docker(team.host,['start',names.proxy]);}
-        else {await this.docker(team.host,['create','--name',names.proxy,...this.labels(team),'--network',names.network,'--network-alias','gateway','--user','1000:1000','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','192m','--cpus','.5','--env',`ST_ALLOWED_DOMAINS=${JSON.stringify(p.domains)}`,'--workdir','/opt/st','--entrypoint','node',p.image,'/opt/st/egress.mjs']);await this.docker(team.host,['network','connect','bridge',names.proxy]);await this.docker(team.host,['start',names.proxy]);}
+    const operation = (async () => {
+      const names=this.names(team);
+      const exists=await this.docker(team.host,['network','ls','--filter',`name=^${names.network}$`,'--format','{{.Name}}']);
+      if (!exists.trim()) await this.docker(team.host,['network','create','--internal',...this.labels(team),names.network]);
+      const network = await this.inspectOwned(team.host,'network',names.network);
+      if (!network.Internal) throw new Error('The team network is not isolated.');
+      if (p.network==='restricted') {
+        const subnets = (network.IPAM?.Config || []).map(row => row.Subnet).filter(subnet => isIPv4(subnet?.split('/')[0]));
+        if (subnets.length !== 1) throw new Error('Restricted teams require a single isolated IPv4 subnet.');
+        await this.ensureGateway(team,p,names,subnets[0]);
       }
       team.runtimeServices={network:{name:names.network,state:'ready'},gateway:{name:names.proxy,state:p.network==='restricted'?'running':'offline'}};this.store.save();return names;
     })();this.networks.set(key,operation);try{return await operation;}catch(error){this.networks.delete(key);throw error;}
+  }
+  async ensureGateway(team, p, names, subnet) {
+    const bindLabel = 'org.super-terminal.egress-bind';
+    const image = JSON.parse(await this.docker(team.host,['image','inspect',p.image]))[0];
+    if (image.Config.Labels?.[bindLabel] !== 'team-subnet-v1') throw new Error('Rebuild the runtime image to enable team-only egress binding.');
+    const policy = [`ST_ALLOWED_DOMAINS=${JSON.stringify(p.domains)}`,`ST_TEAM_SUBNET=${subnet}`];
+    const found = await this.docker(team.host,['ps','-a','--filter',`name=^/${names.proxy}$`,'--format','{{.ID}}']);
+    if (found.trim()) {
+      const row = await this.inspectOwned(team.host,'container',names.proxy);
+      if (row.Config.Image !== p.image || row.Config.Labels?.[bindLabel] !== 'team-subnet-v1' || !policy.every(value => row.Config.Env?.includes(value))) {
+        throw new Error('The retained gateway has a different binding or network policy. Release team runtime services and rebuild the runtime image before restarting.');
+      }
+      if (row.State.Running) return;
+    } else {
+      await this.docker(team.host,['create','--name',names.proxy,...this.labels(team),'--network',names.network,
+        '--network-alias','gateway','--user','1000:1000','--read-only','--cap-drop','ALL',
+        '--security-opt','no-new-privileges','--pids-limit','64','--memory','192m','--cpus','.5',
+        ...policy.flatMap(value=>['--env',value]),'--workdir','/opt/st','--entrypoint','node',p.image,'/opt/st/egress.mjs']);
+    }
+    const gateway = await this.inspectOwned(team.host,'container',names.proxy);
+    if (!gateway.NetworkSettings?.Networks?.bridge) await this.docker(team.host,['network','connect','bridge',names.proxy]);
+    await this.docker(team.host,['start',names.proxy]);
   }
   async launch(session,team,prompt,stopRevision=team.runtimeStopRevision||0){
     return this.locked('team:'+team.id,()=>{if(stopRevision!==(team.runtimeStopRevision||0))throw new Error('The team was stopped after this launch was requested. Start a fresh launch explicitly.');return this.locked(session.id,()=>this.launchUnlocked(session,team,prompt));});

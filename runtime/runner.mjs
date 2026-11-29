@@ -16,7 +16,7 @@ const launched=spawnSync('tmux',['new-session','-d','-s','agent','-c','/workspac
 if(launched.status!==0)throw new Error('Container terminal could not start: '+launched.stderr);
 spawnSync('tmux',['set-option','-t','agent','status','off']);
 spawnSync('tmux',['set-option','-t','agent','history-limit','50000']);
-const browsers=new AgentBrowsers({root:'/workspace',controlPort:-1,launchOptions:process.env.HTTP_PROXY?{proxy:{server:process.env.HTTP_PROXY,bypass:'localhost,127.0.0.1,*.st-team'}}:{}});
+const browsers=new AgentBrowsers({root:'/workspace',launchOptions:process.env.HTTP_PROXY?{proxy:{server:process.env.HTTP_PROXY,bypass:'localhost,127.0.0.1,*.st-team'}}:{}});
 const server=http.createServer(async(req,res)=>{
   try{let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>262144)throw new Error('Request too large.');}
     const input=JSON.parse(raw),result=await browsers.action('agent',input);res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));
