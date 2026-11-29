@@ -15,8 +15,7 @@ View-only sessions retain their attachment limit.
 
 The installation section supplies prerequisites, copyable source-build commands,
 first-run steps and SSH documentation. FAQ answers cover provider accounts,
-discovery limits, local data, platform support and the unspecified project license.
-No prebuilt installer or project-wide open-source license is implied.
+discovery limits, local data, platform support and the MIT license. The desktop app is built from source.
 
 ## Local preview and checks
 
@@ -55,13 +54,4 @@ Deploy only these six assets: index.html, styles.css, site.js, favicon.svg,
 robots.txt and sitemap.xml. Keep this README, application/backend source, tests,
 SSH settings, credentials and workspace records out of the web root.
 
-Use an immutable release directory and retain the current release/configuration
-for rollback. Switch the current symlink atomically and recreate only the
-dedicated static page container. Check container health, all six origin hashes,
-HTTPS content/security headers and exact CSS/JS/favicon/sitemap bytes. CSS and
-JavaScript URLs include the first 12 SHA-256 hex characters of their contents.
-Refresh these query values after asset edits and verify the URLs referenced by
-the deployed HTML; an unversioned CDN cache entry can retain a previous asset.
-The browser fixture checks that each asset URL matches its current content. Confirm
-that /api/state, /.env and /README.md return 404. Cloudflare may add managed
-content to HTML and robots.txt; compare original HTML at the origin.
+Serve the assets with a static HTTPS host and retain the previous release for rollback. The CSS and JavaScript URLs include the first 12 SHA-256 hex characters of their contents. Refresh those values after asset edits. The browser fixture checks the hashes, page behavior and Content Security Policy. After deploying, check the page and asset URLs and confirm that the application API, environment files and source documentation are outside the served directory.
