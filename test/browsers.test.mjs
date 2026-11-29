@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import childProcess from 'node:child_process';
 import { AgentBrowsers } from '../server/browsers.mjs';
 
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
@@ -47,6 +48,60 @@ test('close waits for pending browser creation, launch failures are actionable',
   t.after(()=>broken.close());
   await assert.rejects(broken.action('failed',{action:'snapshot'}),/Install Chrome or set SUPER_TERMINAL_BROWSER/);assert.equal(broken.pending.size,0);
 });
+
+function trackChromium(t, root) {
+  const profilePrefix = `--user-data-dir=${path.join(root, 'browsers')}${path.sep}`;
+  const processes = new Set();
+  const { spawn } = childProcess;
+  let stopping = false;
+  t.mock.method(childProcess, 'spawn', (...spawnArgs) => {
+    const [, args, options] = spawnArgs;
+    if (!Array.isArray(args) || !args.some(arg => arg.startsWith(profilePrefix))) return spawn(...spawnArgs);
+    if (stopping) throw new Error('Browser fixture is shutting down');
+    // Playwright launches Chromium in a separate process group on macOS and Linux.
+    assert.equal(options?.detached, true, 'Chromium must have its own process group');
+    const child = spawn(...spawnArgs);
+    if (child.pid) {
+      processes.add(child);
+      child.once('exit', () => processes.delete(child));
+    }
+    return child;
+  });
+  return {
+    get size() { return processes.size; },
+    kill() {
+      stopping = true;
+      for (const child of processes) {
+        try { process.kill(-child.pid, 'SIGKILL'); }
+        catch (error) { if (error.code !== 'ESRCH') throw error; }
+      }
+    },
+  };
+}
+
+async function closeBrowserFixtures(managers, chromiumProcesses) {
+  let deadline;
+  try {
+    await Promise.race([
+      Promise.all(managers.map(manager => manager.close())),
+      new Promise((_, reject) => {
+        deadline = setTimeout(() => reject(new Error('Browser fixture shutdown timed out')), 5000);
+      }),
+    ]);
+  } catch (error) {
+    try { chromiumProcesses.kill(); }
+    finally {
+      await Promise.all(managers.map(async manager => {
+        const network = await manager.networkReady?.catch(() => null);
+        await network?.close();
+      }));
+    }
+    throw error;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
 test('Chromium checks control redirects, subresources, and WebSockets through the proxy',{timeout:60000},async t=>{
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'st-browser-boundary-'));
   let reached=0;
@@ -57,14 +112,19 @@ test('Chromium checks control redirects, subresources, and WebSockets through th
     if(req.url==='/redirect'){res.writeHead(302,{Location:controlUrl});res.end();}
     else {res.setHeader('Content-Type','text/html');res.end(`<title>Fixture</title><body><img src="${controlUrl}/image">Allowed page</body>`);}
   });
+  const chromiumProcesses = trackChromium(t, root);
   const defaults=new AgentBrowsers({root,allowPrivate:false});
   t.after(async()=>{
     const closeServer = server => new Promise(resolve => {
       server.close(resolve);
       server.closeAllConnections();
     });
-    try { await Promise.all([manager?.close(),defaults.close(),closeServer(control),closeServer(fixture)]); }
-    finally { fs.rmSync(root,{recursive:true,force:true}); }
+    const serversClosed = Promise.all([closeServer(control),closeServer(fixture)]);
+    try { await closeBrowserFixtures(manager ? [defaults, manager] : [defaults], chromiumProcesses); }
+    finally {
+      await serversClosed;
+      fs.rmSync(root,{recursive:true,force:true});
+    }
   });
   control.listen(0,'127.0.0.1');
   await once(control,'listening');
@@ -76,6 +136,7 @@ test('Chromium checks control redirects, subresources, and WebSockets through th
   const blockedNavigation = /ERR_|interrupted by another navigation to "chrome-error:\/\/chromewebdata\//;
   await assert.rejects(defaults.action('default',{action:'open',url:fixtureUrl}), blockedNavigation);
   await manager.action('fixture',{action:'open',url:fixtureUrl});
+  assert.equal(chromiumProcesses.size, 2, 'Teardown must be able to reach both Chromium processes');
   const {page,context}=await manager.get('fixture');
   await page.locator('img').evaluate(image=>image.decode().catch(()=>{}));
   const code=await page.evaluate(url=>new Promise((resolve,reject)=>{

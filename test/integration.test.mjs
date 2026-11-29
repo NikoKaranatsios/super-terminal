@@ -15,15 +15,43 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'super-terminal-integration-'));
   const testSocket = 'super-terminal-test-' + path.basename(dir);
   const listener = http.createServer();
-  await new Promise(r => listener.listen(0, '127.0.0.1', r));
+  const sockets = [];
+  let child, childExited;
+  t.after(async () => {
+    let deadline;
+    try {
+      listener.close();
+      for (const socket of sockets) socket.terminate();
+      if (child) {
+        // The service's own shutdown timer cannot run if its event loop stalls.
+        deadline = setTimeout(() => {
+          if (child.kill('SIGKILL')) t.diagnostic('Integration service needed SIGKILL to exit');
+        }, 5000);
+        child.kill('SIGTERM');
+        await childExited;
+      }
+    } finally {
+      clearTimeout(deadline);
+      child?.stderr.destroy();
+      // Production shutdown preserves tmux. Tests must remove their own server.
+      try { execFileSync('tmux',['-L',testSocket,'kill-server'],{stdio:'ignore',timeout:3000,killSignal:'SIGKILL'}); }
+      catch {}
+      finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    }
+  });
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening', { signal: t.signal });
   const port = listener.address().port;
   await new Promise(r => listener.close(r));
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), SUPER_TERMINAL_DATA: dir, SUPER_TERMINAL_SOCKET: testSocket, SUPER_TERMINAL_TEST: '1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE: '1', CODEX_HOME:path.join(dir,'provider-codex'),CLAUDE_CONFIG_DIR:path.join(dir,'provider-claude'),GROK_HOME:path.join(dir,'provider-grok') }, stdio: ['ignore', 'ignore', 'pipe'] });
-  const childClosed = new Promise(resolve => child.once('close', resolve));
+  child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), SUPER_TERMINAL_DATA: dir, SUPER_TERMINAL_SOCKET: testSocket, SUPER_TERMINAL_TEST: '1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE: '1', CODEX_HOME:path.join(dir,'provider-codex'),CLAUDE_CONFIG_DIR:path.join(dir,'provider-claude'),GROK_HOME:path.join(dir,'provider-grok') }, stdio: ['ignore', 'ignore', 'pipe'] });
+  childExited = new Promise(resolve => {
+    // A descendant may keep stderr open after the service exits.
+    child.once('exit', resolve);
+    child.once('close', resolve); // Also covers failure to spawn.
+  });
   child.on('error', error => { logs += error.message; });
   let logs = ''; child.stderr.on('data', d => { logs += d; });
-  const sockets = [];
   let auth;
   const api = async (url, method = 'GET', body, signal = t.signal) => {
     const response = await fetch(base + '/api' + url, { method, signal, headers: { 'x-super-terminal': auth, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -31,16 +59,6 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
     assert.equal(response.status, 200, JSON.stringify(value));
     return value;
   };
-  t.after(async () => {
-    for (const s of sockets) s.close();
-    // Let service shutdown close all browsers even if its API stopped responding.
-    child.kill('SIGTERM');
-    await childClosed;
-    // Production shutdown preserves tmux. Tests must always remove their own
-    // server, including when an API deletion failed or a fixture was paused.
-    try { execFileSync('tmux',['-L',testSocket,'kill-server'],{stdio:'ignore',timeout:3000}); } catch {}
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
   for (let i = 0; i < 80; i++) {
     try {
       await fetch(base + '/desktop-health');
