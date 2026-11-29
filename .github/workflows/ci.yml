@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            runtime/package-lock.json
       - name: Install tmux
         run: |
           sudo apt-get update
@@ -27,9 +30,29 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: npm ci --prefix runtime --omit=dev --ignore-scripts
+      - run: npm run lint
       - run: npx --no-install playwright install --with-deps chromium
+      - name: Locate Chrome with Ubuntu's sandbox profile
+        run: |
+          browser="$(command -v google-chrome || command -v google-chrome-stable)"
+          test -x "$browser"
+          echo "SUPER_TERMINAL_BROWSER=$browser" >> "$GITHUB_ENV"
       - run: npm run build
       - run: npm test
-        env:
-          # Use stable Chrome's Ubuntu AppArmor profile for the sandboxed browser tests.
-          SUPER_TERMINAL_BROWSER: /opt/google/chrome/chrome
+
+  desktop-smoke:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: brew install tmux
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:desktop

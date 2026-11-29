@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible issue with Super Terminal or its project page.
+body:
+  - type: markdown
+    attributes:
+      value: Use the private Security Advisories form for vulnerabilities. Remove credentials, SSH targets, and private transcripts.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Include the operating system and relevant tool versions.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Use an invented or disposable workspace when possible.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: Include relevant redacted error messages.
+    validations:
+      required: true

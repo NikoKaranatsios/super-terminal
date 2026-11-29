@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement to the application or public project page.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Workflow or problem
+      description: Describe what you are trying to do and what is missing.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain how you would know the change solves the problem.
+    validations:
+      required: true

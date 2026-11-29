@@ -19,6 +19,7 @@
     "recovery:plan": "node scripts/recover-workspace.mjs preview",
     "recovery:apply": "node scripts/recover-workspace.mjs apply",
     "dev": "npm run build && npm start",
+    "lint": "node scripts/check-source.mjs",
     "test": "node --test test/*.test.mjs",
     "test:desktop": "node scripts/test-desktop.mjs",
     "package:desktop": "npm run build && node scripts/package-desktop.mjs",
