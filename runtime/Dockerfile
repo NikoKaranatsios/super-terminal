@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 LABEL org.super-terminal.egress-bind="team-subnet-sni-v2"
 ARG CODEX_VERSION=0.164.0
 ARG CLAUDE_VERSION=2.1.310
