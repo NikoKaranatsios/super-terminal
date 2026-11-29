@@ -31,7 +31,7 @@
     "test:sandbox:native": "node scripts/test-sandbox-native.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.3.1",
+    "@modelcontextprotocol/server": "2.4.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "express": "^5.1.0",
@@ -40,14 +40,14 @@
     "markdown-it-mark": "^4.0.0",
     "markdown-it-task-lists": "^2.1.1",
     "node-pty": "^1.1.0",
-    "playwright": "^1.64.1",
-    "ws": "^8.18.3",
+    "playwright": "^1.65.1",
+    "ws": "^8.23.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
-    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/client": "2.4.0",
     "electron": "^44.9.2",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.28.2"
   }
 }
