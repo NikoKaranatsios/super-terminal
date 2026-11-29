@@ -72,7 +72,7 @@ New managed provider launches retain the exact application-supplied prompt. Olde
 
 Start Docker in the selected environment. Open **Teams**, check availability and prepare the runtime image. Describe the project, roles and helper allowance in Conductor. Configuration opens a draft; it is never submitted silently.
 
-An isolated agent starts from committed HEAD in its own checkout and home. Your uncommitted host work stays in place. Sign into the provider inside that runtime's terminal. The standard image includes Codex and Claude; other providers require a compatible image. The runtime uses a private team network with exact allowed destinations or offline mode.
+An isolated agent starts from committed HEAD in its own checkout and home. Your uncommitted host work stays in place. Sign into the provider inside that runtime's terminal. The standard image includes Codex and Claude; other providers require a compatible image. The runtime uses a private team network with IP-based restricted egress or offline mode. HTTPS tunnels to an allowed IP can reach workloads that share that IP.
 
 **Runtime & browser** shows the source commit, agent state, parent/helpers and launch limits. Open its terminal, pause/resume or stop it, and inspect a preview such as http://localhost:3000 in its own Linux browser. This localhost belongs to the agent container.
 
@@ -168,7 +168,7 @@ Unlogged output and provider-internal hidden reasoning are unavailable. Large or
 
 Runtime sessions, tasks, messages and project context are kept in the app’s private local state. SSH connections use the locally configured environments. Conductor model calls send their bounded context to the configured provider; project text and agent messages in that context are still data, not permission to expand the task.
 
-Host-mode browser profiles separate browser state from personal tabs; they do not sandbox the shell or filesystem. Explicit isolated teams add private Linux runtimes with the access and resource boundaries described in **Isolated teams**. Native provider approval behavior is preserved.
+Host-mode browsers separate browser state from personal tabs and block private, loopback and link-local destinations by default. CLI shell and filesystem access remain under your user account. Explicit isolated teams add private Linux runtimes with the access and resource boundaries described in **Isolated teams**. Native provider approval behavior is preserved.
 
 The bundled guide and test examples are fictional. Never add real conversation content, private project models, host details or access keys to source fixtures.`}
 ];

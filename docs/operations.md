@@ -1,13 +1,13 @@
 # Local operation and recovery
 
-The [README](../README.md) contains installation and keyboard shortcuts. This guide describes the personal macOS installation, not a public hosting deployment.
+The [README](../README.md) contains installation and keyboard shortcuts. This guide covers local macOS operation and self-hosted agent runtimes.
 
 ## Install and run
 
 Requirements are the installed agent CLIs/sign-ins, tmux, Python 3, and a usable Chromium/Chrome executable for browser tools. Building uses the Node/npm versions required in [package.json](../package.json); the installed application has its own Electron/Node runtime.
 
 ```sh
-npm install
+npm ci
 npm run install:desktop
 open "$HOME/Applications/Super Terminal.app"
 ```
@@ -24,10 +24,11 @@ Default data directory: `~/.super-terminal`, overridden by `SUPER_TERMINAL_DATA`
 | --- | --- |
 | `connections.json` | Private approved SSH names and targets for this installation. |
 | `runtime/runtime.json` | Live process identity, credentials, preferences, prompts, and discovery indexes. This is not a work record. |
-| `directories.json` | The working directory connected to each environment. Switching environment switches this directory. |
+| `directories.json` | Environment-to-directory mapping. New SSH directories use stable target-derived identifiers. Existing distinct paths are preserved. |
+| `owner-<port>.token` | User-owned 0600 owner credential, replaced at each successful service start. |
 | `<environment directory>/` | Markdown for that environment: README, Conductor conversation, projects, tasks, teams, messages, working sessions, and agent cards. Credentials stay in the data directory. |
 | `state.migrated.json` | The previous `state.json` after a successful move into the markdown workspace. Keep it until you have confirmed the workspace. |
-| `.pending-<pid>-<uuid>/` | Temporary workspace write. A failed save leaves it in place and does not replace the current files. |
+| `workspace-write.lock`, `.pending-<pid>-<uuid>/`, `.st-save-<uuid>/` | Save lock, journal and same-filesystem staging files. Partial failures restore originals and preserve recovery evidence. |
 | `context/` | Shared Markdown addressed by stable project/team/agent identity; legacy label-keyed data is not automatically exposed. |
 | `agents/` | Private local helper credentials and task outboxes. Stopping enrollment revokes access and removes credentials; pending outbox data is private runtime evidence. |
 | `browsers/` | Per-managed-session browser profiles. Profiles can contain cookies and page storage. |
@@ -37,9 +38,17 @@ Default data directory: `~/.super-terminal`, overridden by `SUPER_TERMINAL_DATA`
 | `desktop-window.json` | Saved native window geometry. |
 | `desktop-service.log`, `.previous` suffix | Local service diagnostics and one rotated log. This is not an extra app bundle. |
 
-On a remote agent account, `~/.super-terminal/agents/<id>/bridge.py` and `agent-<id>.json` support the reverse tunnel; screenshots are also saved under that account. Provider CLIs keep their own sign-ins and histories in their provider-owned locations. A minimal versioned remote history index persists in state and restores as stale metadata; full remote transcripts remain memory-only. Older running agents can still reference their legacy shared helper path; new launches/reconnects use their own helper.
+Managed remote accounts retain their own helper configuration and screenshots. Provider CLIs keep their own sign-ins and histories in provider-owned locations. The remote discovery index persists as stale metadata and full remote transcripts remain in memory.
 
 Do not commit this data or use personal transcripts as test fixtures. A model request through Conductor sends selected work context to the existing Codex account. Process/history discovery and structured task collection make no model calls. Enabled continuous decision rounds send bounded active work context through the existing Codex account. With no eligible work the loop listens without paid idle calls.
+
+## Workspace save recovery
+
+Every environment needs a distinct workspace directory, including on case-insensitive filesystems and through path aliases. If an older display-name mapping collides, quit Super Terminal and preserve the directory and its configuration. Identify the environment for every record before copying it into a distinct directory and updating `directories.json`. A workspace marker for a different environment blocks startup or saves. Records already overwritten by older releases must be restored from a verified backup.
+
+New content is staged on the destination filesystem before any file is replaced. Each replacement uses a rename. The save applies deletions in the same transaction and restores changed files if an operation fails. The write lock serializes application saves and blocks reopening interrupted writes. Other programs may still observe individual renames while a save is in progress.
+
+If an interruption or rollback failure leaves `workspace-write.lock`, keep services closed and preserve the lock, its referenced pending directory, and each staged directory listed in the journal. A `committed` marker records a finished save. For an uncommitted save, investigate the journal and restore affected files from their `.before` copies or a verified backup. A retained legacy environment directory may also need its original name restored. Confirm the complete workspace can be reopened before discarding any recovery evidence.
 
 ## Conflicting state stores
 
@@ -65,7 +74,7 @@ After the current Conductor turn finishes, use an ordinary external terminal. Qu
 
 ```sh
 node scripts/recover-workspace.mjs apply "$HOME/.super-terminal" \
-  .local/team-recovery/new-archive --keep-current-project-fields
+  .local/recovery/new-archive --keep-current-project-fields
 ```
 
 The command verifies backups of `state.json`, `state.migrated.json`, `directories.json`, runtime and every environment directory, stages/reopens the candidate, checks for stale sources, and retains rollback evidence. It never sends agent prompts or kills provider processes. Do not run an older app during recovery. If `recovery.lock` remains after a failure, keep the app closed and inspect the private archive's journal and backups. Failed rollback/cleanup requires operator review; deleting the lock or merely renaming `state.json` is not recovery.
@@ -100,7 +109,7 @@ For a prepared, reviewed upgrade, [finish-recovery-upgrade.mjs](../scripts/finis
 | CLI missing after Finder launch | Check the installed executable/login-shell PATH and provider sign-in. The app imports login-shell PATH and common CLI directories. |
 | Browser tool fails to start | Check a supported local Chrome/Chromium executable or `SUPER_TERMINAL_BROWSER`; a configured remote agent still uses the local service's browser executable. |
 | No completion banner | Check Activity, the notification setting/test control, and macOS notification/Focus settings. Conductor must select a notification; raw response/exit events alone do not emit banners. The loop must be enabled to make new attention decisions. |
-| Unreadable workspace | Preserve `runtime/runtime.json`, the environment markdown, and any `state.migrated.json`. Do not replace them with an empty workspace. Versioned validation rejects malformed data; failed writes retain the previous files and identify the pending directory. |
+| Unreadable workspace | Preserve `runtime/runtime.json`, the environment markdown, and any `state.migrated.json`. Do not replace them with an empty workspace. Versioned validation rejects malformed data. Check the write error and [save recovery](#workspace-save-recovery) if the pending directory or lock remains. |
 
 For a shareable diagnosis, record the application/source version, failing surface, error text with private details removed, source health, and whether unaffected views still work. Keep tokens, private host targets, transcript bodies, and sign-in material out of issues and commits.
 
@@ -114,4 +123,8 @@ Use **Teams → Runtime availability** to check Docker and prepare the image, or
 
 Team stop waits for provisioning, cancels older queued launches, revokes platform access and removes owned containers/network services. Agent volumes retain the checkout, private home and browser profile. Stopped agents retain their source export entry. If cleanup is partial, retry **Stop team / Release runtime services**; ownership checks prevent touching another workspace's resources. Never use a global Docker prune to resolve one team's failure.
 
-Reopening a stopped provider conversation is not implemented; its files remain in the retained volume. Docker/runsc availability and provider login failures are reported explicitly. Current source, actual test coverage and unverified environment combinations are in [the isolated-team contract](plans/isolated-teams.md) and [verification](verification.md#isolated-team-runtime-verification). Personal installation still depends on the separate conflicting-store recovery described above.
+Reopening a stopped provider conversation is not implemented; its files remain in the retained volume. Docker/runsc availability and provider login failures are reported explicitly. Current source, actual test coverage and unverified environment combinations are in [the isolated-team contract](plans/isolated-teams.md) and [verification](verification.md#isolated-team-runtime-verification). Restricted gateways bind to the team subnet and pin approved DNS answers by IP. HTTPS tunnels relay opaque traffic to those IPs, including shared hosting. See the [network contract](plans/isolated-teams.md).
+
+### Runtime dependency verification
+
+The runtime's npm dependencies install from [its lockfile](../runtime/package-lock.json) using `npm ci --omit=dev --ignore-scripts`. The Linux base image still uses a tag. No verified digest was available in the repository. Pin a platform-appropriate digest when one is verified against the official image, and verify updates in the platforms you build. OS packages and separately installed provider CLIs have their own dependency graphs. With registry access, run `npm audit` in the root and runtime directories and scan the built image with your container vulnerability scanner.

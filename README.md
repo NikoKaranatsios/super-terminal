@@ -2,7 +2,7 @@
 
 A local desktop collection of your terminals, with continuous Conductor coordination and a compact view of work across projects.
 
-**Current source version: 0.11.0.** [Public project page](https://super-terminal.romagnolo.eu/). Build from source using the instructions below; no prebuilt installer is published. The repository is public, but a project-wide open-source license has not yet been specified.
+**Current source version: 0.11.0.** [Public project page](https://super-terminal.romagnolo.eu/). Build from source using the instructions below; no prebuilt installer is published. The source is available under the [MIT License](LICENSE).
 
 [Implementation status](docs/implementation-status.md) · [Implementation record](docs/implementation.md) · [Supporting plans](docs/plans/README.md) · [Architecture and operations](docs/README.md) · [Verification](docs/verification.md)
 
@@ -47,13 +47,15 @@ Each agent starts at committed `HEAD` with a private Linux checkout, home and br
 
 Closing the app preserves running containers. Stop releases containers and team services while retaining workspaces, provider homes and browser profiles. Export remains available after stop. Agents request helpers through `st_request_helper`; inherited scope, concurrent capacity, cumulative launches and depth are enforced. Failed and uncertain requests remain visible. Provider-internal workers and billing are not separately capped by this helper allowance.
 
-Docker is the supported local baseline; optional `runsc` must already be installed. SSH Docker and authenticated provider flows still require environment-specific acceptance. The default image includes Codex and Claude; Grok needs a compatible custom image. See [isolation, persistence and remaining acceptance](docs/plans/isolated-teams.md) and [actual checks](docs/verification.md#isolated-team-runtime-verification). These changes are in source; the installed personal app still needs its separate workspace recovery before upgrade.
+Docker is the supported local baseline; optional `runsc` must already be installed. SSH Docker and authenticated provider flows still require environment-specific acceptance. The default image includes Codex and Claude; Grok needs a compatible custom image. See [isolation, persistence and remaining acceptance](docs/plans/isolated-teams.md) and [actual checks](docs/verification.md#isolated-team-runtime-verification).
 
 ## Desktop app
 
+Prerequisites are macOS Ventura or later, Node.js 22.13 or later with npm, tmux, Python 3, and the agent CLIs you use with their sign-ins. For host browser tools, install Chrome or Chromium. Native dependency builds may require the Xcode Command Line Tools.
+
 ```sh
 brew install tmux
-npm install
+npm ci
 npm run install:desktop
 open "$HOME/Applications/Super Terminal.app"
 ```
@@ -79,13 +81,13 @@ Use **Split Right** or **Split Below** to display up to six panels per window. C
 
 Conductor chooses which updates deserve native notifications. Raw response completions and process exits remain in **Activity**, alongside its notification decisions; a completed response does not certify that a task is done. Notifications are deduplicated and honor Settings. The watcher is shared across windows and continues while the app runs with windows closed. macOS permissions and Focus still control banners and sound; Settings includes a test button. Native banner/click acceptance remains in the [notification plan](docs/plans/desktop-and-notifications.md).
 
-Closing the window keeps the app running on macOS. Quitting stops an app-owned local service, its host browser tools and active Conductor request; isolated containers and their browsers remain running. a separately started compatible service reused by the app is left running. tmux terminals survive service shutdown and can reconnect when the app reopens. Rebooting ends processes but preserves conversation histories and app data.
+Closing the window keeps the app running on macOS. Quitting stops an app-owned local service, its host browser tools and active Conductor request; isolated containers and their browsers remain running. A separately started compatible service reused by the app is left running. tmux terminals survive service shutdown and can reconnect when the app reopens. Rebooting ends processes but preserves conversation histories and app data.
 
-Runtime requirements: macOS Ventura or later, tmux, Python 3, and the agent CLIs you use, with their existing sign-ins. Building requires Node 22.13+ and npm. The macOS bundle is ad hoc signed for personal use, not notarized for public distribution.
+The macOS bundle uses an ad hoc signature for local installation.
 
 ## Discovery and SSH
 
-Only destinations in `~/.super-terminal/connections.json` are enabled. The personal installation contains the two requested servers. Hostnames and credentials are not committed. `connections.example.json` shows the format for a fresh installation. SSH uses existing keys and normal host-key verification; ports and jumps belong in `~/.ssh/config`.
+Only destinations in `~/.super-terminal/connections.json` are enabled. Use [connections.example.json](connections.example.json) as a template. SSH uses existing keys and host-key verification. Configure ports and jump hosts in `~/.ssh/config`. Managed agents require the SSH server to allow reverse TCP forwarding for the configured account, with loopback binds. Check `AllowTcpForwarding`, `GatewayPorts`, and any `PermitListen` restrictions before launching a managed agent.
 
 Local processes, remote processes, and history indexes refresh independently. Failed or partial scans disclose source health and retain usable evidence without false exit events. A versioned minimal remote history index survives restart as stale metadata, never as proof of a live process. Local filesystem readers have a deadline and run outside the service event loop. Zombie processes are excluded. Process existence does not mean an agent is currently doing work. Discovery is limited to visible processes, supported history formats, and the tmux sockets the readers inspect; see [coverage and remaining work](docs/plans/discovery-and-history.md).
 
@@ -99,26 +101,29 @@ Ordinary terminal processes started outside the app cannot have their live scree
 
 ## Agent communication and browsers
 
-Managed agents receive a private Python helper and session-scoped credential. Only explicit team membership permits peer context sharing; equal names, folders or human working sessions do not. Remote agents connect through a loopback-only reverse SSH tunnel. **Reconnect remote** restores the existing managed remote terminal and helper without launching another provider. Their credentials cannot control arbitrary terminals or call Conductor’s management API.
+Managed agents receive a private Python helper and session-scoped credential. Only explicit team membership permits peer context sharing; equal names, folders or human working sessions do not. Remote agents connect through a loopback-only reverse SSH tunnel to the separate scoped agent listener. **Reconnect remote** restores the existing managed remote terminal and helper without launching another provider. Their credentials cannot control arbitrary terminals or call Conductor’s management API.
 
-The helper exposes mailbox/context commands, scoped task creation and reports, legacy goal progress, and browser tools. A private outbox retains structured updates for retry. Agents report meaningful changes with short notes and completion evidence; collection needs no model or repeated document parsing. Implementation files can be linked as evidence, but private task state is kept outside repositories. Each agent browser owns its own persistent profile, cookies, and storage, separate from personal tabs. This isolates browser state, not the filesystem; CLI permissions and approval mechanisms remain in effect.
+The helper exposes mailbox/context commands, scoped task creation and reports, legacy goal progress, and browser tools. A private outbox retains structured updates for retry. Agents report meaningful changes with short notes and completion evidence; collection needs no model or repeated document parsing. Implementation files can be linked as evidence, but private task state is kept outside repositories. Each agent browser owns its own persistent profile, cookies, and storage, separate from personal tabs. Host-mode agent browsers use a proxy that checks the resolved destination for each connection. Loopback, private, link-local and other reserved addresses are blocked by default. To preview a private development service, start Super Terminal with `SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE=1`. Owner and scoped API ports stay blocked. CLI permissions and approval mechanisms remain in effect.
 
 ## Local data and development
 
 Persistent data lives under `~/.super-terminal/`: approved connections, terminal metadata, Conductor chat/memory/assessments, project and working-session records, team mail, startup prompts, private bridge credentials, and isolated browser profiles. Provider CLIs keep their own sign-ins and source histories. Nothing in that folder is uploaded to GitHub. Conductor requests send bounded work context through your existing Codex account.
 
-The renderer is sandboxed with no Node integration or arbitrary navigation. The service binds only to loopback, validates Host/Origin, and requires a fresh per-start token. Keep it off public proxies.
+The renderer is sandboxed with no Node integration or arbitrary navigation. The owner service binds to loopback, validates Host and Origin, and requires a fresh per-start token. The desktop gets it through its preload API. Keep both local listeners off public proxies.
 
 ```sh
+npx --no-install playwright install chromium
+npm run lint             # JavaScript and Python syntax checks
+npm run build
+npm test                 # backend, PTY, Chromium UI and public site fixtures
 npm run dev              # desktop development
-npm test                 # isolated backend tests; no model calls or SSH scans
 npm run test:desktop     # bundled runtime, crash recovery and tmux persistence
 npm run test:native      # isolated native windows/output/clipboard checks
-npm run test:environments # opt-in disposable checks on both approved SSH servers
+npm run test:environments # opt-in checks against configured SSH targets
 npm run package:desktop  # build into release/
 ```
 
-`npm run build && npm run start:web` exposes the same local interface for development. Optional environment variables: `PORT` (4317), `SUPER_TERMINAL_DATA`, `SUPER_TERMINAL_SOCKET`, and `SUPER_TERMINAL_BROWSER`.
+For browser development, run `npm run build && npm run start:web`, open `http://127.0.0.1:4319`, and enter the owner token from the user-only `owner-4319.token` file in the data directory. The browser keeps it in memory for the page session. The owner port can be set with `PORT`. The separate agent port defaults to 4317 for the standard configuration. For custom or multiple instances, use `SUPER_TERMINAL_AGENT_PORT` to give each instance a distinct stable agent port. See the [upgrade notes](CHANGELOG.md) for existing tunnels.
 
 ## License
 

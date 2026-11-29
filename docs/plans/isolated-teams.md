@@ -8,7 +8,7 @@ Each team has an internal Docker network. Each agent has its own container, name
 
 Containers run as UID/GID 1000 with a read-only root, all capabilities dropped, no new privileges, bounded CPU/memory/processes and temporary filesystems. Chromium keeps its own sandbox enabled with the attributed [seccomp profile](../../runtime/NOTICE.md). Linux containers share the Docker host kernel. Optional `runsc` requires an existing compatible Docker runtime; availability is checked and there is no silent fallback.
 
-Networking is either team-only or an exact public DNS allowlist through a dedicated gateway. The gateway validates and pins the resolved IPv4 address, rejects private/reserved destinations, and accepts HTTP/HTTPS ports only. Team members can reach explicitly shared team services. DNS and authorized destination traffic are not a general data-loss prevention boundary. Provider authorization and native CLI approvals remain in effect.
+Teams choose internal-only networking or restricted egress. The restricted gateway binds to the inspected team subnet and has a separate outbound interface. It resolves allowlisted names to public IPv4 addresses and pins each HTTP request or HTTPS tunnel to an approved answer on ports 80 or 443. This is an IP-based rule. HTTPS tunnels relay opaque traffic and can reach workloads sharing the same IP. Team members can reach explicitly shared team services. Provider authorization and native CLI approvals remain in effect.
 
 The default image contains Codex and Claude, Python, Git, tmux and Chromium. Sign in inside the private runtime terminal. Grok requires an owner-selected compatible image containing its CLI; launch preflight reports it missing. Images must provide the runtime files and a workspace writable by UID 1000. Image construction sends only selected runtime source, never the complete project or personal state, to Docker.
 
@@ -45,3 +45,9 @@ Sources: [Teams](../../src/work-views.mjs), [runtime UI](../../src/runtime-view.
 | Stronger limits or provider-history reopening | Separate product decisions and acceptance criteria are required for billing enforcement, disk quotas, native provider worker accounting and stopped-conversation restoration. Existing files remain retained. |
 
 Linux browser acceptance is separate from native macOS app acceptance. Neither shell tests nor container screenshots verify provider output, personal integrations, OS notification banners or all native window behavior.
+
+## Egress and image acceptance
+
+- Rebuild the runtime image and replace any retained gateway from a build before subnet binding. [Gateway fixture tests](../../test/sandbox.test.mjs) cover interface selection, legacy image refusal and Docker creation arguments. Repeat Docker and SSH acceptance with a dual-homed gateway and independent clients on each network to verify that only the team client can connect.
+- If policy requires per-hostname HTTPS isolation on shared IPs, use a trusted egress layer that can verify the application destination. Acceptance covers unrelated workloads on the same IP as well as ordinary allowed provider traffic.
+- The runtime [npm lockfile](../../runtime/package-lock.json) covers runtime libraries. A verified base image digest and current advisory/image scan require access to the official registry and approved scanners. A digest pin must build for each supported architecture and remain updateable through the container dependency workflow.

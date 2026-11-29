@@ -91,7 +91,9 @@ The [schema](../server/conductor-schema.json) currently permits:
 
 ## Control surfaces and authentication
 
-The service binds to `127.0.0.1`. It validates Host and supplied Origin, applies CSP, and places a random per-start desktop token in the bootstrap HTML. Desktop HTTP API calls use `X-Super-Terminal`; terminal WebSockets require that token and a valid Origin. `/desktop-health` identifies product/protocol/data directory/exact build without exposing the token. An agent token uses `X-Super-Terminal-Agent` and is accepted only for `POST /api/agent`.
+The owner service binds to `127.0.0.1`, validates Host and supplied Origin, and applies CSP. A random per-start token is stored in a user-owned `0600` file. Electron's main process supplies the token only to trusted application frames through preload IPC. Browser development takes explicit owner input. Owner HTTP calls retain `X-Super-Terminal`; terminal WebSockets require the credential and a valid Origin. The bootstrap and `/desktop-health` expose build identity without credentials.
+
+SSH forwards a separate loopback listener whose only route is `POST /api/agent`. It requires a valid `X-Super-Terminal-Agent` credential and rejects browser Origins. The local listener also accepts this route for existing local helpers. Both use the same scoped handler and project/team checks. The owner service and scoped listener never share a port.
 
 | Surface | Capability |
 | --- | --- |

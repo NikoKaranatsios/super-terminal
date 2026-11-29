@@ -6,6 +6,8 @@ Sources: [agent platform](../../server/agent-platform.mjs), [Python helper](../.
 
 ## T1 — Launch readiness and recoverable partial teams
 
+Managed SSH launches and lost-transport reconnection forward only the dedicated agent listener. Default-port legacy tunnels terminate at that listener after upgrade. The [authorization regression](../../test/owner-auth.test.mjs) verifies the forwarding destination, credential checks and absence of owner HTTP/routes or terminal upgrades. A [Grok config helper](../../server/grok-project-mcp.py) uses directory-relative no-follow operations and atomic replacement on local project config writes.
+
 Managed provider launches retain the exact application-supplied initial prompt in private session metadata. The graph distinguishes this from the mutable assigned mission and explicitly marks old/external prompt gaps. MCP/startup instructions explain `st_conductor` and scoped terminal conversation workflows; they do not expose owner history or add process authority. [C4](conductor-and-sessions.md#c4--system-transparency-and-terminal-coordination) records the graph and transport boundary.
 
 **Implemented remedy.** Launch preflight checks cwd, executable, Python, tmux and permitted remote owner before credentials are prepared. Remote managed launches require tmux. Transport, CLI-running, recovery-shell and unknown states are distinct. Failed-launch rollback uses the shared lifecycle, returns partial resource outcomes and retains unresolved records. Team role locks retain successful members and retries launch only missing roles. CLI authentication/task acceptance still requires provider evidence.
@@ -49,7 +51,7 @@ Managed provider launches retain the exact application-supplied initial prompt i
 
 **Implemented.** `lifecycle.mjs` unifies Conductor controls, direct controls, DELETE and cleanup. Stop revokes enrollment, attempts owned remote/local process cleanup, closes browser resources and removes credentials. Failures retain a record with per-resource outcomes. Foreground groups are rechecked; external signals require executable/start identity. Paused jobs are resumed before termination. Tests include test-owned processes, revoked tokens and mocked remote failure.
 
-**Verification / limits.** Local integration, remote identity fixtures and both approved remote shell cleanup checks pass. Helpers are owned per agent; cleanup removes exact credentials/helper files, revokes tokens and closes browsers while retaining profiles/history/projects. Full provider/remote-owner acceptance remains broader than these checks; tmux creation alone does not prove provider readiness.
+**Verification / limits.** Local integration, remote identity fixtures and disposable SSH shell cleanup checks pass. Helpers are owned per agent; cleanup removes exact credentials/helper files, revokes tokens and closes browsers while retaining profiles/history/projects. Full provider/remote-owner acceptance remains broader than these checks; tmux creation alone does not prove provider readiness.
 
 **Implementation contract.**
 

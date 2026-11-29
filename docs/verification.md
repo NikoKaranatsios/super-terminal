@@ -1,6 +1,14 @@
 # Verification
 
-Current source build: package `0.11.0`. The release candidate passes all **300 tests** and builds successfully. Its runtime build identity matches both the installed macOS bundle and the running desktop service. The public source snapshot excludes private workspace records and generated bundles. Earlier sections below retain the evidence and limits of their individual builds; later installation evidence supersedes their historical pending-installation notes. No result certifies every personal agent, provider owner or future CLI version.
+Package version `0.11.0`. The audit hardening results below describe the current source. The remaining sections record checks performed on earlier source and release builds.
+
+## Audit hardening verification
+
+- [Owner authorization](../test/owner-auth.test.mjs) covers private file ownership and mode, a credential-free bootstrap, authenticated owner state, and the SSH forward destination rejecting owner HTTP routes and terminal WebSockets. The scoped listener accepts a valid agent call and rejects browser Origins.
+- [Workspace regressions](../test/state-schema.test.mjs) cover equal display names, path aliases, overlapping and misattributed directories, unrelated Markdown, and injected replacement, deletion and rollback failures. The [recovery suite](../test/workspace-reconcile.test.mjs) reopens a verified candidate and tests preservation of source files.
+- [Browser proxy tests](../test/browser-network.test.mjs) cover private and mixed DNS answers, destination pinning, HTTP, CONNECT and WebSocket upgrades. [Gateway tests](../test/sandbox.test.mjs) cover team interface selection and legacy gateway refusal. [Grok tests](../test/provider-commands.test.mjs) confirm linked paths are refused and outside files are preserved.
+- Offline root and runtime npm installs, source syntax checks and the frontend build passed. The full suite finished with 291 passes and 19 failure entries. Chromium fails during macOS Mach service registration in this sandbox, including in a standalone Playwright launch. The sandbox also refuses to spawn `/bin/ps` with `EPERM`, which blocks the external process control check and leaves two mailbox checks without verified process state. The integration parent reports those subtest failures.
+- The Electron runtime check aborted before the service started. The new native UI, real Chromium network behavior, live Docker, SSH and provider acceptance remain unverified in this run.
 
 ## Public source and project page
 
@@ -14,7 +22,7 @@ Public asset checks exposed cached CSS/JavaScript from the prior page. Content-h
 
 ## Isolated-team runtime verification
 
-This source extension implements the owner-selected [isolated-team contract](plans/isolated-teams.md). The starting working tree already contained other changes; its 265-test baseline passed and was preserved before this work. The installed personal app and conflicting legacy/Markdown stores were left unchanged. No commit, push, personal provider login or model call was made for these checks.
+This source extension implements the owner-selected [isolated-team contract](plans/isolated-teams.md). The checks used an isolated test workspace and shell agents.
 
 | Layer | Actual evidence and limits |
 | --- | --- |
@@ -24,7 +32,7 @@ This source extension implements the owner-selected [isolated-team contract](pla
 | Runtime UI | [Fixture test](../test/runtime-ui.test.mjs) passed: lineage/limits, browser errors, preserved URL input, paused controls, graph navigation and draft-only Conductor configuration. Wide and 800/400/320 CSS-pixel layouts passed overflow checks. Axe-core 4.14.0 reported **zero tested A/AA violations** on Teams and Runtime; this is not full accessibility or VoiceOver certification. |
 | Native runtime UI | `npm run test:sandbox:native`: **5 checks passed** in actual Electron and Docker. Runtime navigation, terminal input starting a preview server, actual in-container Chromium screenshot, native export bridge, pause/resume, 800×500 window at 150% zoom, and quit/reopen with the same running container/preview. Screenshots were visually inspected. The save-dialog result is controlled to select a disposable fixture path; native OS file-picker interaction is not claimed. |
 | Persistence and cleanup | Disposable repositories, app/provider homes, ports and Docker owner labels. Test cleanup checks ownership and removes only fixture resources. Normal app quit keeps containers. Team stop removes containers/network services, retaining volumes; export works without applying changes to the original repository. |
-| Build and desktop regression | Frontend/image builds and `test:desktop` pass. Exact-build service recovery, PTY/token rotation and tmux survival remain verified separately from native window/provider behavior. The existing native harness also passed output, clipboard, multiple windows, layout/draft restoration and process survival. It observed a fullscreen event; minimize was not confirmed, and notifications returned an OS permission error. |
+| Build and desktop regression | Frontend/image builds and `test:desktop` pass. Exact-build service recovery, PTY/token rotation and tmux survival remain verified separately from native window/provider behavior. The historical native harness also passed output, clipboard, multiple windows, layout/draft restoration and process survival. It observed a fullscreen event; minimize was not confirmed, and notifications returned an OS permission error. |
 
 Commands:
 
@@ -38,13 +46,12 @@ npm run test:desktop
 npm run test:native
 ```
 
-The runtime source and container image include Codex/Claude, but these checks use shell agents. Authenticated provider startup, login destinations, interactive approval flows, SSH Docker and gVisor remain **unverified**. Grok requires a compatible owner-selected image. Limits apply to platform-managed helpers and container CPU/memory/processes, not provider billing, provider-internal workers or volume disk usage. Stopped provider files remain retained, but conversation reopening is not implemented. Personal installation depends on the separate state recovery workflow; this is not an installed-release claim.
+The runtime source and container image include Codex/Claude, but these checks use shell agents. Authenticated provider startup, login destinations, interactive approval flows, SSH Docker and gVisor remain **unverified**. Grok requires a compatible owner-selected image. Limits apply to platform-managed helpers and container CPU/memory/processes, not provider billing, provider-internal workers or volume disk usage. Stopped provider files remain retained, but conversation reopening is not implemented.
 
 ## Conflicting state-store verification
 
 The offline recovery and activation-preparation changes pass **265 tests**, with no skips. [Recovery application tests](../test/workspace-reconcile.test.mjs) cover byte-preserving backups, candidate reopen, original roster/credential/history retention, current-project-field policy, environment separation, active/uncertain blockers, stale sources, lock enforcement, partial replacement rollback, failed rollback and symlink refusal. [Upgrade tests](../test/recovery-upgrade.test.mjs) verify exact manifest requirements, original-request-only submission through owner chat, durable uncertain outcomes and truthful per-role process reporting. The [existing-team dispatch test](../test/conductor-dispatch.test.mjs) confirms that a fresh project invocation receives its saved four-role roster without another project's content.
 
-A private isolated copy of the conflicting personal stores was recovered and reopened successfully; the copy simulated completion of the current running turn to exercise offline application. No live store was changed. This rehearsal verifies record retention under that condition, not current-chat completion, actual installation, provider login or acceptance. Full finisher execution and live team activation remain pending.
 
 Build, 42 focused recovery/dispatch checks, isolated desktop runtime and native Electron checks pass. Runtime checks cover exact-build service reuse, owned-service recovery, fresh tokens and tmux survival. Native checks cover the existing graph/workspace navigation, output, clipboard, PTY, same-session windows, draft/layout restoration and quit survival; fullscreen was confirmed and minimize was not. The native notification test still reports an OS permission rejection, so banner delivery is not verified. These checks used disposable state, provider homes, sockets and ports, not the personal team.
 
@@ -64,7 +71,7 @@ The real stdio MCP integration suite passes the new `st_conductor` call, safe re
 
 `npm run build`, `npm run test:desktop` and the isolated `npm run test:native` pass. The native harness selects the graph, inspects a test-owned shell and MCP node, reaches the inspector at 800×500, opens the shell through the graph, then verifies real PTY input, separate-window attachment, quit/reopen and tmux survival. Native notification delivery still reports an OS rejection; minimize/fullscreen were not verified in this run. The first native bootstrap failed because minimal legacy state omitted `projects`; a null-safe migration count and a real store-reopen regression fix that compatibility issue without losing the original migration backup or conversation.
 
-Private screenshots and logs stay under `.local/graph-review/`. Packaging excludes `.local/` and `.worktrees/`. The graph is built from observed inventory and bounded source records; it cannot expose unavailable logs, uncaptured historical prompts, hidden model reasoning, or prove task completion from a live process. Installation into the currently running personal app remains pending; the installer requires it to quit before replacement.
+The graph is built from observed inventory and bounded source records; it cannot expose unavailable logs, uncaptured historical prompts, hidden model reasoning, or prove task completion from a live process.
 
 ## UI review evidence (`0.7.2`)
 
@@ -72,7 +79,7 @@ Private screenshots and logs stay under `.local/graph-review/`. Packaging exclud
 
 The isolated native Electron harness passes minimum sizing, actual 200% zoom and navigation, composer focus, clipboard, live PTY input, two windows attached to the same session, menu actions, keyboard divider resizing, draft/layout restoration and tmux survival across quit/reopen. Fullscreen was confirmed in this run; minimize was not. The OS notification test again reports `UNErrorDomain error 1`, so banner delivery remains unverified. These checks do not certify screen-reader behavior, every provider or overall WCAG conformance. [UI review](ui-review.md) records the changes and boundaries.
 
-The UI release is staged from the installed cleanup baseline with the reviewed frontend changes. Unfinished MCP/enrollment backend work remains in the repository and is not included in this app update. Full source tests and staged runtime checks therefore have distinct scopes. The installed and running `0.7.2` app matches the staged runtime files and exact build identity. Strict deep signature verification passes. All eight pre-install tmux session/server identities survived; the generated bundle was consumed and the previous app remains recoverable in Trash. Native UI inspection confirms the revised header/sidebar and readable team conversation with its message composer focused.
+The UI release is staged from the installed cleanup baseline with the reviewed frontend changes. Unfinished MCP/enrollment backend work remains in the repository and is not included in this app update. Full source tests and staged runtime checks therefore have distinct scopes. The installed and running `0.7.2` app matches the staged runtime files and exact build identity. Strict deep signature verification passes. The installation check verified terminal process preservation and bundle recovery. Native UI inspection confirms the revised header/sidebar and readable team conversation with its message composer focused.
 
 ## Cleanup and history evidence (`0.7.1`)
 
@@ -80,11 +87,11 @@ The UI release is staged from the installed cleanup baseline with the reviewed f
 
 Native Electron checks passed after correcting minimum-window sidebar spacing. Output, clipboard, draft restoration, PTY continuity and session survival passed; notification banners remained unavailable because macOS returned a permission error. Two additional provider-process regressions cover Claude service wrappers and exact native-session identity.
 
-The final cleanup release was assembled separately from concurrent, unfinished MCP/enrollment source changes. It preserves those working-tree changes without bundling them. The running app and installed runtime files match the staged cleanup build; this does **not** assert that the installed app matches the entire current working tree. Strict deep signature verification passed. All six recorded pre-install tmux session/server identities and both managed records survived.
+The final cleanup release was assembled separately from concurrent, unfinished MCP/enrollment source changes. It preserves those working-tree changes without bundling them. The running app and installed runtime files match the staged cleanup build; this does **not** assert that the installed app matches the entire current working tree. Strict deep signature verification passed. The installation check verified terminal process and managed-record preservation.
 
 Twenty-one focused checks passed for the final provider identity/history/reconciliation/view code. The subsequent overview update passed all seven view/renderer checks, including collapsed projects without tasks or detected agents, folder labels and expansion across polling. The staged release renderer was checked separately. Native runtime/window checks above remain the evidence for process and window behavior; no new provider model call was used to validate history retrieval.
 
-The validated owner endpoints were exercised on the intended empty duplicate and moved locations. Native UI inspection confirmed one canonical project, recovered task squares, folder labels, a collapsed Other projects section and separate collapsed services/terminals. Personal project names, paths, task IDs and transcripts stay in the private workspace cleanup report, outside this repository.
+Native UI inspection covered canonical project grouping, task squares, folder labels, the Other projects disclosure and separate service and terminal lists.
 
 ## Conversation, reliability and feature evidence (`0.7.0`)
 
@@ -99,7 +106,7 @@ The validated owner endpoints were exercised on the intended empty duplicate and
 | Scoped work/actions | Clean owner-intent creation excludes global context and restricts creation references; shared project/location mutations, delayed-selection race, bulk per-target outcomes, wrap/carry-forward attribution and missing/conflicting evidence pass. A started-receipt snapshot/restart test refuses blind replay of uncertain effects. Scope, usage, cancellation and action-limit regressions remain passing. These are deterministic adapter/integration checks, not a broad real-model workflow claim. |
 | Browser | Per-agent queues and pending-close/page recovery fixtures pass. Actual Chromium verifies separate profiles/cookies, screenshots, direct URL/scheme rejection, multi-hop redirect handling, popup navigation/close recovery and control WebSocket rejection. A final integration check found that routing alone misses redirect hops; forced browser request marking and server-side bootstrap rejection now cover them. Profiles remain retained; this is not an OS/filesystem sandbox. |
 | Notifications/recovery UI | Outcome/watcher/target fixtures cover show/failure/unconfirmed/unavailable, mute/baselines/restarts, latest-marker coalescing, missing targets and shared watcher deduplication. Renderer transitions preserve drafts/layout/settings during initial failure/token replacement; missing views remain understandable. A synthetic 5,000-history list remained usable at roughly 60 ms rendering after state arrival; this is one fixture measurement. |
-| Approved SSH environments | `test:environments` passed on both configured SSH environments, using disposable remote directories and test-owned local/remote tmux sessions. It exercised cwd/preflight, shell persistence, scoped context, mailbox fetch/explicit acknowledgment, actual local-browser PNG transfer to the remote account, deliberate transport loss, reconnect to the original remote tmux session without duplication, revoked credentials and exact owned helper cleanup. |
+| Approved SSH environments | `test:environments` passed on configured test SSH environments, using disposable remote directories and test-owned local/remote tmux sessions. It exercised cwd/preflight, shell persistence, scoped context, mailbox fetch/explicit acknowledgment, actual local-browser PNG transfer to the remote account, deliberate transport loss, reconnect to the original remote tmux session without duplication, revoked credentials and exact owned helper cleanup. |
 
 ### Provider observations
 
@@ -113,7 +120,7 @@ An earlier isolated Conductor skill/file-write/read-back smoke remains evidence 
 
 ### Final release checks
 
-`npm test` passed all **200 tests** after the final fixes. Build, exact-build Electron crash/restart checks, native UI harness and both approved-environment checks passed within the scopes above. Strict deep signing and package-content checks passed. Installed and reopened the authoritative `0.7.0` app: all **60** checked runtime/source/assets match; exact runtime build identity matches; health reports `0.7.0` / protocol `2`; the state API responds with no source warnings and both approved remote scans healthy. All **four** pre-install tmux session/server identities survived. The previous app is recoverable in Trash and the generated bundle was consumed. No source commit or push was made in this pass. Native and remote acceptance use only disposable app state/sockets/directories. Private targets, auth and personal transcripts are excluded from repository evidence.
+`npm test` passed all **200 tests** after the final fixes. Build, exact-build Electron crash/restart checks, native UI harness and configured SSH acceptance checks passed within the scopes above. Strict deep signing and package-content checks passed. Installation checks verified identity, inventory health, tmux process preservation and recovery of the replaced bundle. Native and remote acceptance use only disposable app state/sockets/directories. Private targets, auth and personal transcripts are excluded from repository evidence.
 
 The redirect handling follows [Playwright's redirect semantics](https://playwright.dev/docs/network#redirects): request routing sees the initial hop, while explicitly supplied continuation headers persist through redirects. The service rejects the nonsecret browser marker before serving bootstrap or API content; real redirect/popup tests verify the result.
 
@@ -131,7 +138,7 @@ The redirect handling follows [Playwright's redirect semantics](https://playwrig
 - [Project classification](../test/project-classification.test.mjs) uses synthetic roots, worktrees, symlinks, duplicate names, PID/server reuse and malformed Git metadata. No approved-host SSH or paid model call is needed by the suites.
 - Synthetic Docs/agent split previews were visually inspected at 1150×820 and 820×650. Guide tables, topic navigation, project selector and message composer remain usable; details expansion and focus updates survive polling. Personal transcripts are not fixtures.
 - `npm run build`, `npm run test:desktop`, packaging, strict deep signature verification and whitespace checks passed. Installed runtime/source/assets match all 44 checked files; the health endpoint reports version `0.6.0`, protocol `2`. All three pre-install managed tmux sessions and managed IDs survived. The generated app copy was consumed by the installer; the previous app is recoverable in Trash.
-- The installed app initially stalled during a synchronous filesystem open. A native process sample confirmed `uv_fs_open`/`open`, but did not identify the file. Standalone Node and isolated Electron read-only probes completed normally. The service recovered without a code change: the state endpoint responded in 0.18 seconds with no source warnings and both configured remote scans healthy. **The root cause remains unverified.** Add bounded/isolated filesystem discovery to D1/P2; do not describe recovery as a proven fix.
+- The installed app initially stalled during a synchronous filesystem open. A native process sample confirmed `uv_fs_open`/`open`, but did not identify the file. Standalone Node and isolated Electron read-only probes completed normally. The service later recovered without a code change. **The root cause remains unverified.** Add bounded/isolated filesystem discovery to D1/P2; do not describe recovery as a proven fix.
 - Native Docs visual acceptance remains unverified: after launch the window became unavailable to automation and reselecting it timed out. The installed service and fixture renderer were verified separately. Existing provider-launch, notification-banner, and broad native-workspace acceptance items remain open.
 
 ## Markdown readability evidence (`0.5.2`)
@@ -171,7 +178,7 @@ The redirect handling follows [Playwright's redirect semantics](https://playwrig
 | `npm test` | 28 passing tests, including six integration subtests. Uses isolated test state/socket/port and no Conductor model calls or approved-host SSH scans. It still exercises local process/history readers and real test shells/browsers. |
 | `npm run test:desktop` | Passed with bundled runtime, native PTY, service reuse/ownership, shutdown, and tmux survival across backend restart. It is a runtime check, not a native window/notification acceptance suite. |
 | Build/package/install | Completed; installed source files matched the source build. The successful install left one active app copy and consumed the generated bundle copy. Rollback/failure branches remain unverified. |
-| Discovery regression | Before the fix, `/api/state` failed with the reported `replace` error. After installation, it succeeded and both approved SSH scans returned data. The exact original malformed row was not captured. |
+| Discovery regression | Before the fix, `/api/state` failed with the reported `replace` error. After installation, it succeeded and the configured SSH discovery scans returned data. The exact original malformed row was not captured. |
 | Renderer workspace | Split layout, drag resize, keyboard resize, nested panels, and saved proportions were exercised. Dark styling was inspected in a browser preview. |
 | Native app smoke | App opened; Conductor and a live local terminal were visible in a split. Complete extra-window and native notification behavior were not verified. |
 
@@ -193,8 +200,9 @@ Tests are evidence for their actual assertions. For example, shell-based team la
 ## Commands and test boundaries
 
 ```sh
-npm test
+npm run lint
 npm run build
+npm test
 npm run test:desktop
 npm run test:native
 # Opt-in actual SSH, only the private approved allowlist:
@@ -235,26 +243,23 @@ The integration suite additionally covers an untracked pane on the app tmux serv
 
 - All **282 tests pass** on the final source; the production frontend build passes and `git diff --check` is clean.
 - The packaged, installed and running **0.8.0** runtime has the same verified build identity. Deep strict code-signature verification passes. The installer consumed its generated bundle and keeps the replaced app recoverable in Trash, with one app in Applications.
-- Offline recovery retained 8 stored session records, 220 projects, 18 tasks, 2 teams, 3 working sessions and 66 conversation turns. All source records and alternate project fields are retained in the private recovery archive. Recovery launched no agents and kept coordination loops stopped.
-- All **31 checked local process identities** and **23 local tmux pane/server/process identities** survived the update. Both configured remote discovery sources returned healthy inventories. The first complete updated inventory contained 83 detected live sessions, 69 with terminal transport, and recorded models for 32 of 39 provider sessions. Counts can change as processes start, exit or become unverified.
+- Offline recovery verified retention of workspace records and kept coordination loops stopped.
 - Native inspection of the installed app confirms Sessions navigation, provider/model columns, direct terminal views, collapsed More navigation, and the All environments filter. An intermittent source remains explicitly unverified rather than counted as running.
 - Existing terminals outside supported tmux sockets remain view only. A provider's recorded model is evidence from its index or last readable output, not a guarantee of its next turn's routing. No personal transcript or connection configuration is included in committed fixtures.
 
-Private source snapshots, test logs, process-preservation records, build identities and the recovery archive live under `.local/live-sessions-improvement/` and are excluded from version control.
 
 ## Agent graph workspace verification
 
 The 0.9.0 implementation makes the graph the main workspace, with exact-session adjacent terminal attachment and no extra composer. Projection/browser fixtures cover root/worktree grouping, model/branch search, environment separation, process/activity distinctions, keyboard traversal, attention and completion filters, retained parent context, saved child output, polling focus, reload and narrow layouts. Provider observation fixtures cover structured questions, asynchronous acknowledgment, user answers, explicit completion, stale evidence and JavaScript/Python parity. Git fixtures cover outside worktrees, nested repositories, preserved enrolled authority and differing remote shell/agent directories.
 
-The isolated native harness verifies clicking a graph node opens and reuses an adjacent terminal, focuses native input, accepts actual PTY keystrokes and preserves the process through separate windows and app restart. Native notification permission and minimize acceptance remain separate from the graph. Private screenshots, inventory checks and test logs live under `.local/session-graph-improvement/`, excluded from version control. The full suite passed **293 tests**, with no failures or skips. The final folding refinement passed all **8 focused graph/signal tests**, including a new large-family projection case and browser expansion/focus checks. Build, isolated desktop runtime, native Electron acceptance and strict deep signature verification passed.
+The isolated native harness verifies clicking a graph node opens and reuses an adjacent terminal, focuses native input, accepts actual PTY keystrokes and preserves the process through separate windows and app restart. Native notification permission and minimize acceptance remain separate from the graph. The full suite passed **293 tests**, with no failures or skips. The final folding refinement passed all **8 focused graph/signal tests**, including a new large-family projection case and browser expansion/focus checks. Build, isolated desktop runtime, native Electron acceptance and strict deep signature verification passed.
 
 ### Installed agent graph
 
-The 0.9.0 installation reported **0.9.0**; the current installation is recorded below. Source, installed runtime and live service build identities match; the generated release copy was consumed. Native inspection confirms the primary graph, activity filters, worktree labels, saved-child distinctions and subagent expansion controls. Both configured remote inventories and local discovery returned healthy results. All 42 observed worktree sessions had canonical project groups.
+The 0.9.0 installation reported **0.9.0**; the current installation is recorded below. Source, installed runtime and live service build identities match; the generated release copy was consumed. Native inspection confirms the primary graph, activity filters, worktree labels, saved-child distinctions and subagent expansion controls.
 
-The checked inventory contained 38 detected agents plus 211 linked saved children. Default folding reduced this to 41 visible nodes; search and state filters retain matching children and parent context. These are changing runtime counts, not fixture expectations or universal discovery claims.
 
-All **23 checked local tmux pane/server/process identities** and the managed record IDs survived both replacements. All 20 sampled other local process identities were present after the first replacement; 19 remained at the final check. One external Codex process ended between observations; the cause was not established. No personal agent lifecycle commands were issued. Native notification banner permission and minimize remain unverified; fullscreen succeeded in the isolated native run.
+The installation checks verified tmux process and managed-record preservation. Native notification banner permission and minimize remained unverified.
 
 Activity is provider/report evidence, not direct knowledge of task progress. Explicit input requests differ from questions detected in reply text. Unsupported prompts, unlogged activity, absent parent metadata and stale observations remain unknown. Native saved children without their own terminal remain view only. Claude indexing includes up to 200 child files per parent and Codex’s unarchived index remains bounded; this is not universal subagent enumeration.
 
@@ -266,7 +271,7 @@ The full regression suite passed **299 tests**, with zero failures or skips. All
 
 The isolated native Electron harness passed graph-to-terminal navigation, reuse, real PTY input, separate windows, clipboard, restoration and quit survival. The isolated desktop runtime passed exact-build reuse, owned-service recovery, token rotation and tmux survival. These use disposable sessions, ports and state. Native notification delivery still returned an OS permission rejection; minimize remains unverified and fullscreen succeeded. The final responsive refinement was checked in browser fixtures; installed native visual inspection confirms project columns and readable model/checkout/directory/activity fields with the actual inventory. No new full accessibility audit is claimed.
 
-The 0.10.0 installation at `~/Applications/Super Terminal.app` reported **0.10.0**. Source, installed runtime and live service build identities match, strict deep signature verification passed, and the generated release app was consumed. All **23 checked local tmux pane/server/process identities**, all **19 sampled other local process identities**, and all **8 managed record IDs** survived this replacement. Local and both configured remote inventories were healthy. Private baselines, screenshots and logs remain under `.local/graph-richness/`, excluded from version control.
+The **0.10.0** installation check verified build identity, bundle signature, generated bundle cleanup and terminal process preservation.
 
 Activity and model labels retain their existing evidence limits. The progress bar counts recorded task states; it does not estimate completion from a running process. Saved child output remains distinct from live terminals, and absent relationships or provider activity remain unknown.
 
@@ -276,8 +281,8 @@ Installed **0.11.0** replaces the card board with a node canvas. [Layout](../src
 
 All **300 tests passed**, with no failures or skips. The **14 focused graph/signal/canvas tests** also passed. [Canvas tests](../test/session-graph-layout.test.mjs) cover an 80-agent forest, non-overlapping automatic positions, bounded cyclic input, negative drag coordinates, stable topology under resizing/title changes, saved position restoration, Tidy up, pan/zoom/minimap changes, complete Fit bounds, readable initial zoom, offscreen keyboard focus, full inspector evidence, narrow panes and navigation without session creation/prompt requests. Existing [graph tests](../test/session-graph.test.mjs) retain worktree grouping, activity filters, known parents, saved-child folding, polling focus and adjacent terminal behavior.
 
-The isolated native Electron harness passed node-to-terminal attachment and reuse, actual PTY input, separate windows, clipboard, restoration and quit survival. The isolated desktop runtime passed exact-build reuse, owned-service recovery, fresh tokens and tmux survival. Native notifications still reported the existing OS permission rejection; minimize remains unverified and fullscreen succeeded. Synthetic visual captures under `.local/graph-canvas/` show the canvas, inspector and split layouts. Installed native accessibility inspection confirms canvas controls, minimap, provider/state labels, subagent details and an adjacent live terminal. A final native screenshot attempt timed out in the inspection tool; it is not recorded as a successful visual capture.
+The isolated native Electron harness passed node-to-terminal attachment and reuse, actual PTY input, separate windows, clipboard, restoration and quit survival. The isolated desktop runtime passed exact-build reuse, owned-service recovery, fresh tokens and tmux survival. Native notifications still reported the existing OS permission rejection; minimize remains unverified and fullscreen succeeded. Synthetic visual captures cover the canvas, inspector and split layouts. Installed native accessibility inspection confirms canvas controls, minimap, provider/state labels, subagent details and an adjacent live terminal. A final native screenshot attempt timed out in the inspection tool; it is not recorded as a successful visual capture.
 
-The authoritative app reports **0.11.0**. Source, installed runtime and live service build identities match; strict deep signature verification passed and the generated release app was consumed. All **23 checked local tmux pane/server/process identities**, all **19 sampled other local process identities**, and all **8 managed record IDs** survived the replacement. Local and both configured remote inventories were healthy. Private baselines and logs remain in `.local/graph-canvas/`, excluded from version control. No personal agent lifecycle commands or test prompts were issued.
+The **0.11.0** installation check verified build identity, bundle signature, generated bundle cleanup and terminal process preservation.
 
 The graph retains the existing evidence limits: status describes reported/observed activity, task counts do not estimate completion, and saved children without terminal transport remain view only. Layout and visual connections do not alter authority or create new execution relationships.

@@ -6,7 +6,7 @@ Sources: [browser manager](../../server/browsers.mjs), [helper](../../server/bri
 
 ## B1 — Browser lifecycle and concurrent commands
 
-**Implemented.** Each managed ID owns a headless persistent profile and a command queue. Separate agents remain independent. Close waits for pending launch/commands; page/context loss and popups update the usable page. Missing executables produce an actionable error. Profiles are retained after stop; a fresh managed ID gets a separate profile. Remote screenshot bytes were verified on both approved servers. Queue/page/close fixtures and real browser profile/redirect/URL-boundary integration pass.
+**Implemented.** Each managed ID owns a headless persistent profile and a command queue. Separate agents remain independent. Close waits for pending launch/commands; page/context loss and popups update the usable page. Missing executables produce an actionable error. Profiles are retained after stop; a fresh managed ID gets a separate profile. Prior disposable SSH checks verified screenshot transfer. The current browser network contract is covered below.
 
 **Implementation contract.**
 
@@ -22,10 +22,10 @@ Sources: [browser manager](../../server/browsers.mjs), [helper](../../server/bri
 
 ## B2 — Owner-selected execution boundary
 
-Host mode keeps the existing browser-profile boundary: headless persistent profiles, downloads/service workers disabled, HTTP(S)-only opening and control-service rejection, including redirects and WebSockets. It does not isolate the host shell or same-user files. Remote host-mode browsers run on the local service machine.
+Host-mode Chromium sends HTTP, HTTPS and WebSocket traffic through the [browser proxy](../../server/browser-network.mjs). The proxy checks every resolved DNS answer and opens the connection to a validated IP. Loopback, private, link-local and reserved addresses are blocked by default for all host-mode agents, including SSH agents. Opting in with `SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE=1` keeps the owner and agent ports blocked. Local shell and filesystem access stay under the existing OS account permissions.
 
 The owner selected stronger isolation. Container teams now use a private volume and Chromium browser per agent, an internal team network, restricted/offline egress, explicit resource limits and a scoped stdio bridge. Existing host agents are not migrated. Docker and native Electron checks are recorded separately in [verification](../verification.md#isolated-team-runtime-verification).
 
 The [isolated-team plan](isolated-teams.md) is the implementation contract for B2 and T4. It identifies the shared-kernel boundary, provider sign-in, retained files, export, helper authority and remaining acceptance. No browser-profile claim substitutes for an OS boundary, and Linux browser checks do not establish native macOS behavior.
 
-Redirect routing alone does not cover later hops; see [Playwright redirect semantics](https://playwright.dev/docs/network#redirects). Actual Chromium tests cover multi-hop redirects, popup navigation and control WebSockets, including the server-side marker rejection.
+The proxy covers redirect hops and subresources below Playwright routing. [Network policy tests](../../test/browser-network.test.mjs) cover address classes, mixed DNS answers, pinned proxy requests, CONNECT and WebSocket upgrades. [Chromium checks](../../test/browsers.test.mjs) cover default loopback rejection and the control-port boundary across redirects, popups, subresources and WebSockets when development access is enabled. See [verification](../verification.md#audit-hardening-verification) for the current environment's constraints.
