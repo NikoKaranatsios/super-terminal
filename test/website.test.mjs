@@ -4,7 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { once } from 'node:events';
+import { launchTestBrowser } from './fixtures/chromium.mjs';
 import { createHash } from 'node:crypto';
 
 const website=fileURLToPath(new URL('../website/',import.meta.url));
@@ -13,7 +14,7 @@ const types={'.html':'text/html','.css':'text/css','.js':'application/javascript
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const axeSource=process.env.SUPER_TERMINAL_AXE_SOURCE;
 
-test('public demo supports session decisions, graph navigation and installation under production CSP',async t=>{
+test('public demo supports session decisions, graph navigation and installation under production CSP',{timeout:60000},async t=>{
   const server=http.createServer(async(req,res)=>{
     const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
     if(name==='__test_axe.js'&&axeSource){res.setHeader('Content-Type','application/javascript');res.end(await fs.readFile(axeSource));return;}
@@ -21,13 +22,15 @@ test('public demo supports session decisions, graph navigation and installation 
     res.setHeader('Content-Type',types[path.extname(name)]);res.setHeader('Content-Security-Policy',csp);
     res.end(await fs.readFile(path.join(website,name)));
   });
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});
+  t.after(()=>new Promise(resolve=>{
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
   const origin='http://127.0.0.1:'+server.address().port;
-  const browser=await chromium.launch({headless:true});
-  t.after(()=>browser.close());
+  const browser=await launchTestBrowser(t);
   const context=await browser.newContext({viewport:{width:1440,height:1080},permissions:['clipboard-read','clipboard-write'],reducedMotion:'reduce'});
-  t.after(()=>browser.isConnected() && context.close());
   const page=await context.newPage(), errors=[],external=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{if(message.type()==='error'&&!message.text().includes('404'))errors.push(message.text());});

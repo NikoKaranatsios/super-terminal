@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { once } from 'node:events';
 import { spawn, execFileSync } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { createStore } from '../server/core.mjs';
@@ -18,23 +19,23 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
   const port = listener.address().port;
   await new Promise(r => listener.close(r));
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), SUPER_TERMINAL_DATA: dir, SUPER_TERMINAL_SOCKET: testSocket, SUPER_TERMINAL_TEST: '1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE: '1', CODEX_HOME:path.join(dir,'provider-codex'),CLAUDE_CONFIG_DIR:path.join(dir,'provider-claude'),GROK_HOME:path.join(dir,'provider-grok') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), SUPER_TERMINAL_DATA: dir, SUPER_TERMINAL_SOCKET: testSocket, SUPER_TERMINAL_TEST: '1', SUPER_TERMINAL_BROWSER_ALLOW_PRIVATE: '1', CODEX_HOME:path.join(dir,'provider-codex'),CLAUDE_CONFIG_DIR:path.join(dir,'provider-claude'),GROK_HOME:path.join(dir,'provider-grok') }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const childClosed = new Promise(resolve => child.once('close', resolve));
+  child.on('error', error => { logs += error.message; });
   let logs = ''; child.stderr.on('data', d => { logs += d; });
   const sockets = [];
   let auth;
-  const api = async (url, method = 'GET', body) => {
-    const response = await fetch(base + '/api' + url, { method, headers: { 'x-super-terminal': auth, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const api = async (url, method = 'GET', body, signal = t.signal) => {
+    const response = await fetch(base + '/api' + url, { method, signal, headers: { 'x-super-terminal': auth, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     const value = await response.json();
     assert.equal(response.status, 200, JSON.stringify(value));
     return value;
   };
   t.after(async () => {
     for (const s of sockets) s.close();
-    if (auth) {
-      try { for (const s of (await api('/state')).sessions.filter(s => s.kind === 'managed')) await api('/sessions/' + s.id, 'DELETE'); } catch {}
-    }
+    // Let service shutdown close all browsers even if its API stopped responding.
     child.kill('SIGTERM');
-    await new Promise(resolve => { if (child.exitCode !== null) resolve(); else child.once('close', resolve); });
+    await childClosed;
     // Production shutdown preserves tmux. Tests must always remove their own
     // server, including when an API deletion failed or a fixture was paused.
     try { execFileSync('tmux',['-L',testSocket,'kill-server'],{stdio:'ignore',timeout:3000}); } catch {}
@@ -130,7 +131,8 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
     await api('/context', 'PUT', { group: 'Test peers', content: 'Shared test context' });
     assert.equal((await agent({ command: 'context' })).data.content, 'Shared test context');
   });
-  await t.test('each browser owns separate cookies and returns screenshots', async () => {
+  await t.test('each browser owns separate cookies and returns screenshots', { timeout: 60000 }, async browserTest => {
+    const action = (session, input) => api('/browser/' + session.id, 'POST', input, browserTest.signal);
     const fixture = http.createServer((req, res) => {
       if(req.url==='/redirect-chain'){res.writeHead(302,{Location:'/redirect'});res.end();return;}
       if(req.url==='/redirect'){res.writeHead(302,{Location:base});res.end();return;}
@@ -138,27 +140,30 @@ test('real PTYs, persistent sessions, scoped mailboxes, and isolated browsers', 
       if (req.url === '/set') res.setHeader('Set-Cookie', 'agent=one; Path=/');
       res.end(`<html><title>Isolation test</title><body><h1>${req.headers.cookie || 'clean profile'}</h1><button onclick="this.textContent='Clicked'">Test button</button><input id="field" aria-label="Test field"></body></html>`);
     });
-    await new Promise(r => fixture.listen(0, '127.0.0.1', r));
-    try {
-      const url = `http://127.0.0.1:${fixture.address().port}`;
-      await api('/browser/' + one.id, 'POST', { action: 'open', url: url + '/set' });
-      const original = await api('/browser/' + one.id, 'POST', { action: 'open', url });
-      assert.match(original.snapshot, /agent=one/);
-      const isolated = await api('/browser/' + two.id, 'POST', { action: 'open', url });
-      assert.match(isolated.snapshot, /clean profile/);
-      const clicked = await api('/browser/' + two.id, 'POST', { action: 'click', selector: 'role=button[name="Test button"]' });
-      assert.match(clicked.snapshot, /Clicked/);
-      await api('/browser/' + two.id, 'POST', { action: 'fill', selector: '#field', text: 'Agent input' });
-      const image = await api('/browser/' + two.id, 'POST', { action: 'screenshot' });
-      assert.ok(image.image.length > 1000);
-      assert.match(Buffer.from(image.image, 'base64').subarray(1, 4).toString(), /PNG/);
-      const forbidden = await fetch(base + '/api/browser/' + two.id, { method: 'POST', headers: { 'x-super-terminal': auth, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'open', url: base }) });
-      assert.equal(forbidden.status, 400, 'Agent browser must not load the dashboard bootstrap token');
-      for(const blocked of [url+'/redirect',url+'/redirect-chain','file:///etc/hosts','javascript:alert(1)','data:text/html,blocked']){
-        const response=await fetch(base+'/api/browser/'+two.id,{method:'POST',headers:{'x-super-terminal':auth,'content-type':'application/json'},body:JSON.stringify({action:'open',url:blocked})});
-        assert.equal(response.status,400,'Blocked browser URL: '+blocked);
-      }
-    } finally { fixture.closeAllConnections(); await new Promise(r => fixture.close(r)); }
+    browserTest.after(() => new Promise(resolve => {
+      fixture.close(resolve);
+      fixture.closeAllConnections();
+    }));
+    fixture.listen(0, '127.0.0.1');
+    await once(fixture, 'listening', { signal: browserTest.signal });
+    const url = `http://127.0.0.1:${fixture.address().port}`;
+    await action(one, { action: 'open', url: url + '/set' });
+    const original = await action(one, { action: 'open', url });
+    assert.match(original.snapshot, /agent=one/);
+    const isolated = await action(two, { action: 'open', url });
+    assert.match(isolated.snapshot, /clean profile/);
+    const clicked = await action(two, { action: 'click', selector: 'role=button[name="Test button"]' });
+    assert.match(clicked.snapshot, /Clicked/);
+    await action(two, { action: 'fill', selector: '#field', text: 'Agent input' });
+    const image = await action(two, { action: 'screenshot' });
+    assert.ok(image.image.length > 1000);
+    assert.match(Buffer.from(image.image, 'base64').subarray(1, 4).toString(), /PNG/);
+    const forbidden = await fetch(base + '/api/browser/' + two.id, { method: 'POST', signal: browserTest.signal, headers: { 'x-super-terminal': auth, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'open', url: base }) });
+    assert.equal(forbidden.status, 400, 'Agent browser must not load the dashboard bootstrap token');
+    for(const blocked of [url+'/redirect',url+'/redirect-chain','file:///etc/hosts','javascript:alert(1)','data:text/html,blocked']){
+      const response=await fetch(base+'/api/browser/'+two.id,{method:'POST',signal:browserTest.signal,headers:{'x-super-terminal':auth,'content-type':'application/json'},body:JSON.stringify({action:'open',url:blocked})});
+      assert.equal(response.status,400,'Blocked browser URL: '+blocked);
+    }
   });
   await t.test('teams launch role terminals and reuse duplicate running roles', async () => {
     const team=await api('/teams','POST',{name:'Verification team',mission:'Check local integration.',cwd:dir,host:'local'});

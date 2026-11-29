@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {build} from 'esbuild';
 import {WebSocketServer} from 'ws';
 
@@ -19,9 +20,15 @@ export function reviewState() {
   };
 }
 
-export async function reviewFixture() {
+export async function reviewFixture(t) {
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'st-ui-fixture-'));
+  let closeServer;
+  t.after(async()=>{
+    try { await closeServer?.(); }
+    finally { fs.rmSync(directory,{recursive:true,force:true}); }
+  });
   await build({entryPoints:['src/app.js'],bundle:true,format:'esm',outfile:path.join(directory,'app.js'),logLevel:'silent'});
+  t.signal.throwIfAborted();
   const state=reviewState(),requests=[],terminalInput=[],flags={failPreference:false,failPrompt:false,failMessage:false};
   const server=createServer(async(req,res)=>{
     try {
@@ -49,6 +56,15 @@ export async function reviewFixture() {
     }catch(error){res.statusCode=500;res.end(JSON.stringify({error:error.message}));}
   });
   const sockets=new WebSocketServer({server});sockets.on('connection',(socket,request)=>{socket.on('message',bytes=>{const message=JSON.parse(bytes);if(message.type==='input')terminalInput.push({id:new URL(request.url,'http://fixture').searchParams.get('id'),data:message.data});});socket.send(JSON.stringify({type:'ready'}));socket.send(JSON.stringify({type:'output',data:'Example terminal\r\nReady for review.\r\n'}));});
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  return {state,flags,requests,terminalInput,url:'http://127.0.0.1:'+server.address().port,async close(){for(const socket of sockets.clients)socket.terminate();await new Promise(resolve=>sockets.close(resolve));await new Promise(resolve=>server.close(resolve));fs.rmSync(directory,{recursive:true,force:true});}};
+  closeServer=async()=>{
+    for(const socket of sockets.clients)socket.terminate();
+    await new Promise(resolve=>sockets.close(resolve));
+    await new Promise(resolve=>{
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  };
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening',{signal:t.signal});
+  return {state,flags,requests,terminalInput,url:'http://127.0.0.1:'+server.address().port};
 }

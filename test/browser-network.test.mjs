@@ -5,7 +5,7 @@ import net from 'node:net';
 import {once} from 'node:events';
 import {browserDestination, startBrowserProxy} from '../server/browser-network.mjs';
 
-test('browser DNS rejects private, link-local, mapped and mixed answers', async () => {
+test('browser DNS rejects private, link-local, mapped and mixed answers', {timeout:5000}, async () => {
   const lookup = async host => ({
     'global.test':[{address:'93.184.216.34'},{address:'2606:4700::1111'}],
     'mixed.test':[{address:'93.184.216.34'},{address:'169.254.169.254'}],
@@ -25,7 +25,7 @@ test('browser DNS rejects private, link-local, mapped and mixed answers', async 
   await assert.rejects(development('127.0.0.1',4317), /control service/);
 });
 
-test('the proxy pins each request and denies private HTTP, CONNECT, and upgrades by default', async t => {
+test('the proxy pins each request and denies private HTTP, CONNECT, and upgrades by default', {timeout:5000}, async t => {
   const upstream = http.createServer((req,res) => res.end(req.headers.host));
   await new Promise(resolve => upstream.listen(0,'127.0.0.1',resolve));
   t.after(() => new Promise(resolve => upstream.close(resolve)));

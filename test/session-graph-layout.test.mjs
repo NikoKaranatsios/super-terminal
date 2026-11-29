@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {chromium} from 'playwright';
+import { launchTestBrowser } from './fixtures/chromium.mjs';
 import {layoutSessionGraph,adjacentGraphNode,graphEdgePath,graphBounds} from '../src/session-graph-layout.mjs';
 import {sessionGraph,observationAge} from '../src/session-graph.mjs';
 import {reviewFixture,reviewState} from './fixtures/ui-review.mjs';
@@ -39,45 +40,41 @@ test('changing task titles preserves canvas positions',()=>{
   const state=reviewState(),before=sessionGraph(state);state.tasks[0].title='ZZ changed task';state.sessions[1].title='AA changed conversation';
   assert.deepEqual(sessionGraph(state).nodes.map(n=>[n.id,n.x,n.y]),before.nodes.map(n=>[n.id,n.x,n.y]));
 });
-test('canvas drag, zoom, minimap, inspector and saved positions preserve session behavior',{skip:!chrome,timeout:45000},async()=>{
-  const fixture=await reviewFixture();let browser;const errors=[],at=new Date().toISOString();
+test('canvas drag, zoom, minimap, inspector and saved positions preserve session behavior',{skip:!chrome,timeout:45000},async t=>{
+  const fixture=await reviewFixture(t);const errors=[],at=new Date().toISOString();
   const question='Which approach should the implementation use? '+('Full context stays available in the inspector. ').repeat(8);
   Object.assign(fixture.state.sessions[0],{model:'model-with-a-long-explicit-provider-name',branch:'feature/responsive-agent-overview',worktreeRoot:'/example/.worktrees/overview',cwd:'/example/.worktrees/overview/packages/interface/src',agentActivity:{state:'waiting',question,at}});
   fixture.state.tasks[0].lastReport={at:'2020-01-01T00:00:00Z',summary:'Prior task report',nextStep:'Check keyboard traversal before completing the review.'};
   fixture.state.sessions.push({id:'helper',parentAgentId:'agent',kind:'managed',provider:'codex',host:'local',cwd:'/example',projectId:'project',status:'running',role:'Test helper',agentActivity:{state:'working',at,detail:'Checking navigation.'}});
-  try{
-    browser=await chromium.launch({executablePath:chrome,headless:true});const page=await browser.newPage({viewport:{width:1600,height:1100}});page.setDefaultTimeout(7000);page.on('pageerror',e=>errors.push(e.message));await page.goto(fixture.url);await page.locator('[data-session-node=agent]').waitFor();
-    const position=()=>page.locator('[data-node-id=agent]').evaluate(e=>({x:e.offsetLeft,y:e.offsetTop}));
-    const camera=()=>page.locator('.sg-world').evaluate(e=>e.style.transform);
-    const before=await position(),edge=await page.locator('.sg-edges').innerHTML(),icon=await page.locator('[data-session-node=agent] .sg-icon').boundingBox();
-    await page.mouse.move(icon.x+icon.width/2,icon.y+icon.height/2);await page.mouse.down();await page.mouse.move(icon.x+icon.width/2+90,icon.y+icon.height/2+55,{steps:8});await page.mouse.up();
-    const moved=await position();assert.notDeepEqual(moved,before);assert.notEqual(await page.locator('.sg-edges').innerHTML(),edge);assert.equal(await page.locator('.pane').count(),1,'Dragging must not open a session');
-    await page.reload();await page.locator('[data-session-node=agent]').waitFor();assert.deepEqual(await position(),moved,'Dragged positions survive reopening');
-    await page.locator('[data-sg-details=agent]').focus();await page.keyboard.press('Enter');await page.locator('.sg-inspector:not([hidden])').waitFor();
-    assert.match(await page.locator('.sg-inspector').innerText(),/Check keyboard traversal/);assert.ok((await page.locator('.sg-inspector').innerText()).includes(question));assert.match(await page.locator('.sg-inspector').innerText(),/packages\/interface\/src/);
-    assert.equal(await page.locator('.pane').count(),1);assert.deepEqual(await position(),moved,'Inspecting a node does not reflow the graph');
-    await page.click('[data-sg-close]');await page.click('[data-sg-fit]');
-    const firstCamera=await camera(),viewport=await page.locator('.sg-viewport').boundingBox();await page.mouse.move(viewport.x+20,viewport.y+20);await page.mouse.wheel(90,60);assert.notEqual(await camera(),firstCamera);
-    const panCamera=await camera();await page.keyboard.down('Control');await page.mouse.wheel(0,-70);await page.keyboard.up('Control');assert.notEqual(await camera(),panCamera);
-    await page.click('.sg-minimap',{position:{x:20,y:20}});assert.notEqual(await camera(),panCamera);
-    await page.click('[data-sg-arrange]');assert.deepEqual(await position(),before,'Tidy up restores the computed topology');
-    await page.reload();await page.locator('[data-session-node=agent]').waitFor();assert.deepEqual(await position(),before);
-    await page.locator('[data-session-node=agent]').focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.activeElement.matches('.xterm-helper-textarea'));assert.equal(await page.locator('.pane').count(),2);
-    await page.setViewportSize({width:800,height:500});assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));assert.ok(await page.locator('.sg-viewport').evaluate(e=>e.clientHeight>80));
-    await page.locator('[data-sg-details=agent]').focus();await page.keyboard.press('Enter');const panel=await page.locator('.sg-inspector').boundingBox(),canvas=await page.locator('.sg-canvas').boundingBox();assert.ok(panel.width<=canvas.width&&panel.height<=canvas.height);
-    assert.equal(fixture.requests.filter(r=>r.method==='POST'&&(r.path==='/api/sessions'||r.path.endsWith('/prompt'))).length,0);assert.deepEqual(errors,[]);
-  }finally{await browser?.close();await fixture.close();}
+  const browser=await launchTestBrowser(t, { executablePath: chrome });const page=await browser.newPage({viewport:{width:1600,height:1100}});page.setDefaultTimeout(7000);page.on('pageerror',e=>errors.push(e.message));await page.goto(fixture.url);await page.locator('[data-session-node=agent]').waitFor();
+  const position=()=>page.locator('[data-node-id=agent]').evaluate(e=>({x:e.offsetLeft,y:e.offsetTop}));
+  const camera=()=>page.locator('.sg-world').evaluate(e=>e.style.transform);
+  const before=await position(),edge=await page.locator('.sg-edges').innerHTML(),icon=await page.locator('[data-session-node=agent] .sg-icon').boundingBox();
+  await page.mouse.move(icon.x+icon.width/2,icon.y+icon.height/2);await page.mouse.down();await page.mouse.move(icon.x+icon.width/2+90,icon.y+icon.height/2+55,{steps:8});await page.mouse.up();
+  const moved=await position();assert.notDeepEqual(moved,before);assert.notEqual(await page.locator('.sg-edges').innerHTML(),edge);assert.equal(await page.locator('.pane').count(),1,'Dragging must not open a session');
+  await page.reload();await page.locator('[data-session-node=agent]').waitFor();assert.deepEqual(await position(),moved,'Dragged positions survive reopening');
+  await page.locator('[data-sg-details=agent]').focus();await page.keyboard.press('Enter');await page.locator('.sg-inspector:not([hidden])').waitFor();
+  assert.match(await page.locator('.sg-inspector').innerText(),/Check keyboard traversal/);assert.ok((await page.locator('.sg-inspector').innerText()).includes(question));assert.match(await page.locator('.sg-inspector').innerText(),/packages\/interface\/src/);
+  assert.equal(await page.locator('.pane').count(),1);assert.deepEqual(await position(),moved,'Inspecting a node does not reflow the graph');
+  await page.click('[data-sg-close]');await page.click('[data-sg-fit]');
+  const firstCamera=await camera(),viewport=await page.locator('.sg-viewport').boundingBox();await page.mouse.move(viewport.x+20,viewport.y+20);await page.mouse.wheel(90,60);assert.notEqual(await camera(),firstCamera);
+  const panCamera=await camera();await page.keyboard.down('Control');await page.mouse.wheel(0,-70);await page.keyboard.up('Control');assert.notEqual(await camera(),panCamera);
+  await page.click('.sg-minimap',{position:{x:20,y:20}});assert.notEqual(await camera(),panCamera);
+  await page.click('[data-sg-arrange]');assert.deepEqual(await position(),before,'Tidy up restores the computed topology');
+  await page.reload();await page.locator('[data-session-node=agent]').waitFor();assert.deepEqual(await position(),before);
+  await page.locator('[data-session-node=agent]').focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.activeElement.matches('.xterm-helper-textarea'));assert.equal(await page.locator('.pane').count(),2);
+  await page.setViewportSize({width:800,height:500});assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));assert.ok(await page.locator('.sg-viewport').evaluate(e=>e.clientHeight>80));
+  await page.locator('[data-sg-details=agent]').focus();await page.keyboard.press('Enter');const panel=await page.locator('.sg-inspector').boundingBox(),canvas=await page.locator('.sg-canvas').boundingBox();assert.ok(panel.width<=canvas.width&&panel.height<=canvas.height);
+  assert.equal(fixture.requests.filter(r=>r.method==='POST'&&(r.path==='/api/sessions'||r.path.endsWith('/prompt'))).length,0);assert.deepEqual(errors,[]);
 });
-test('large canvas starts readable, fits the complete graph and reveals offscreen keyboard targets',{skip:!chrome,timeout:20000},async()=>{
-  const fixture=await reviewFixture();let browser;
+test('large canvas starts readable, fits the complete graph and reveals offscreen keyboard targets',{skip:!chrome,timeout:20000},async t=>{
+  const fixture=await reviewFixture(t);
   fixture.state.sessions=Array.from({length:80},(_,i)=>({id:'canvas-'+String(i).padStart(2,'0'),kind:'managed',provider:'codex',host:'local',cwd:'/example',projectId:'project',status:'running',title:'Agent '+i,parentAgentId:i%5?'canvas-'+String(i-i%5).padStart(2,'0'):null}));fixture.state.tasks=[];fixture.state.history=[];
-  try{
-    browser=await chromium.launch({executablePath:chrome,headless:true});const page=await browser.newPage({viewport:{width:1500,height:950}});await page.goto(fixture.url);await page.locator('[data-session-node]').first().waitFor();assert.equal(await page.locator('[data-session-node]').count(),80);
-    assert.ok(parseInt(await page.locator('[data-sg-reset]').innerText())>=65,'Large inventories initially retain readable nodes');
-    await page.click('[data-sg-fit]');
-    assert.equal(await page.locator('.sg-viewport').evaluate(view=>{const b=view.getBoundingClientRect();return [...view.querySelectorAll('.sg-node')].every(e=>{const r=e.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1;});}),true,'Fit includes every node');
-    await page.click('[data-sg-reset]');await page.locator('[data-session-node=canvas-79]').focus();
-    assert.equal(await page.locator('[data-session-node=canvas-79]').evaluate(e=>{const r=e.getBoundingClientRect(),b=e.closest('.sg-viewport').getBoundingClientRect();return r.top>=b.top&&r.bottom<=b.bottom&&r.left>=b.left&&r.right<=b.right;}),true,'Keyboard focus pans an offscreen node into view');
-    assert.equal(await page.locator('.pane').count(),1);assert.equal(fixture.requests.filter(r=>r.method==='POST'&&r.path==='/api/sessions').length,0);
-  }finally{await browser?.close();await fixture.close();}
+  const browser=await launchTestBrowser(t, { executablePath: chrome });const page=await browser.newPage({viewport:{width:1500,height:950}});await page.goto(fixture.url);await page.locator('[data-session-node]').first().waitFor();assert.equal(await page.locator('[data-session-node]').count(),80);
+  assert.ok(parseInt(await page.locator('[data-sg-reset]').innerText())>=65,'Large inventories initially retain readable nodes');
+  await page.click('[data-sg-fit]');
+  assert.equal(await page.locator('.sg-viewport').evaluate(view=>{const b=view.getBoundingClientRect();return [...view.querySelectorAll('.sg-node')].every(e=>{const r=e.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1;});}),true,'Fit includes every node');
+  await page.click('[data-sg-reset]');await page.locator('[data-session-node=canvas-79]').focus();
+  assert.equal(await page.locator('[data-session-node=canvas-79]').evaluate(e=>{const r=e.getBoundingClientRect(),b=e.closest('.sg-viewport').getBoundingClientRect();return r.top>=b.top&&r.bottom<=b.bottom&&r.left>=b.left&&r.right<=b.right;}),true,'Keyboard focus pans an offscreen node into view');
+  assert.equal(await page.locator('.pane').count(),1);assert.equal(fixture.requests.filter(r=>r.method==='POST'&&r.path==='/api/sessions').length,0);
 });

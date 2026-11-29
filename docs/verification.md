@@ -1,6 +1,12 @@
 # Verification
 
-Package version `0.11.0`. The audit hardening results below describe the current source. The remaining sections record checks performed on earlier source and release builds.
+Package version `0.11.0`. The browser CI and audit hardening sections describe the current source. Later sections record checks performed on earlier source and release builds.
+
+## Browser CI verification
+
+- On Ubuntu 24.04 ARM64 with Node 24, tmux and sandboxed Playwright Chromium, the original `f331e89` lifecycle test launched Chromium and stayed pending until an external watchdog stopped the run. Node resolved two different Playwright objects after both CI installs. With only the root copy resolvable, the same two tests passed. The [fixed lifecycle tests](../test/browser-lifecycle.test.mjs) passed with both copies installed and exercised both close paths without launching Chromium.
+- The [persistent browser fixture](../test/browsers.test.mjs) closed both Chromium processes after an injected assertion failure. A deliberately stalled renderer using the [shared Chromium fixture](../test/fixtures/chromium.mjs) reported a Node test timeout and Chromium exited. Process checks inside the disposable container found zero live Chrome, Chromium or wrapper `cat` processes after both cases. [Browser integration tests](../test/integration.test.mjs) exercise persistent profiles through the service and signal it directly during teardown.
+- macOS and Ubuntu Docker passed lint, build and all 328 tests with no skips. An earlier concurrent Docker run completed with failures in the Conductor process-state and MCP restart fixtures. Both passed in the standalone rerun, which also left zero live browser processes. Docker used Chrome for Testing and a container seccomp profile. The GitHub-hosted x86-64 runner and its Google Chrome AppArmor profile remain unverified.
 
 ## Audit hardening verification
 

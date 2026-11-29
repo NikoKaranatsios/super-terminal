@@ -8,6 +8,8 @@ Sources: [browser manager](../../server/browsers.mjs), [helper](../../server/bri
 
 **Implemented.** Each managed ID owns a headless persistent profile and a command queue. Separate agents remain independent. Close waits for pending launch/commands; page/context loss and popups update the usable page. Missing executables produce an actionable error. Profiles are retained after stop; a fresh managed ID gets a separate profile. Prior disposable SSH checks verified screenshot transfer. The current browser network contract is covered below.
 
+The [lifecycle tests](../../test/browser-lifecycle.test.mjs) inject the launcher and exercise the same close paths with separate root and runtime Playwright installs. Tests that launch Chromium register cleanup with the test runner and set per-test timeouts. See [browser CI verification](../verification.md#browser-ci-verification) for the sandboxed Linux checks and forced-failure cleanup evidence.
+
 **Implementation contract.**
 
 - Define serialization and cancellation for commands within one agent while keeping separate agents independent. Handle a page or context closing during a command, popups, and context-launch failure.
